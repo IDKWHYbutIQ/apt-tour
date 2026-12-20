@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>My apartment · Forma</title>
+  <link rel="icon" href="/mark.svg">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/mark.svg" alt="">Forma</div>
+  <button id="title" title="Rename apartment"><span>My apartment</span><i data-lucide="pencil"></i></button>
+  <nav aria-label="View">
+    <button data-view="model" class="selected"><i data-lucide="box"></i>3D View</button>
+    <button data-view="plan"><i data-lucide="scan"></i>Floor Plan</button>
+    <button data-view="walk"><i data-lucide="footprints"></i>Walk</button>
+  </nav>
+  <div class="actions">
+    <button id="furnish" class="outline" title="Furniture inventory"><i data-lucide="package"></i><span>Inventory</span></button>
+    <button id="help" class="icon" title="Tour guide"><i data-lucide="circle-help"></i></button>
+    <button id="full" class="icon" title="Full screen"><i data-lucide="maximize"></i></button>
+  </div>
+</header>
+<main id="stage">
+  <canvas id="canvas" aria-label="Interactive apartment model"></canvas>
+  <div id="labels"></div>
+  <section id="rooms" class="surface">
+    <button id="collapse" aria-expanded="true"><span>Rooms</span><i data-lucide="chevron-up"></i></button>
+    <div id="contents">
+      <div id="roomlist"></div>
+      <div id="lighting" class="settings">
+        <label><i data-lucide="sun"></i>Light<select id="period">
+          <option value="morning" selected>Morning</option>
+          <option value="afternoon">Afternoon</option>
+          <option value="overcast">Overcast</option>
+          <option value="evening">Evening</option>
+        </select></label>
+        <label><i data-lucide="lightbulb"></i>420 lm bulbs<input id="bulbs" type="checkbox" checked></label>
+      </div>
+      <div class="settings">
+        <label><i data-lucide="tags"></i>Room labels<input id="names" type="checkbox" checked></label>
+        <label><i data-lucide="ruler"></i>Dimensions<input id="dims" type="checkbox"></label>
+        <label><i data-lucide="armchair"></i>Furniture<input id="pieces" type="checkbox" checked></label>
+      </div>
+    </div>
+  </section>
+  <aside class="surface" id="editor" hidden></aside>
+  <div id="tip" hidden>Tap a floor spot to place the item</div>
+  <div id="tools" class="surface">
+    <button id="minus" class="icon" title="Zoom out"><i data-lucide="minus"></i></button>
+    <button id="percent" title="Reset zoom">100%</button>
+    <button id="plus" class="icon" title="Zoom in"><i data-lucide="plus"></i></button>
+    <b></b>
+    <button id="ccw" class="icon" title="Rotate left"><i data-lucide="rotate-ccw"></i></button>
+    <button id="cw" class="icon" title="Rotate right"><i data-lucide="rotate-cw"></i></button>
+    <b></b>
+    <button id="fit" class="icon" title="Reset view"><i data-lucide="scan"></i></button>
+  </div>
+  <div id="walkTools" class="surface" hidden>
+    <strong id="here"></strong><b></b><span>W A S D &nbsp; to move</span><span>Drag to look</span>
+    <button id="leave"><i data-lucide="log-out"></i>Exit walk</button>
+  </div>
+  <div id="pad" hidden><button data-key="w">↑</button><button data-key="a">←</button><button data-key="s">↓</button><button data-key="d">→</button></div>
+  <button id="compass" class="surface" title="Needle points north · Click to align to blueprint" aria-label="Align to blueprint">
+    <svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="26" fill="none" stroke="#a8afaa" stroke-dasharray="1 9.21" stroke-width="4"/><g id="needle"><text x="32" y="16" text-anchor="middle" fill="#166454" font-size="10" font-weight="800">N</text><path fill="#166454" d="M32 18L40 36L32 32L24 36Z"/><path fill="#bdc3bf" d="M32 54L24 36L32 32L40 36Z"/></g></svg>
+  </button>
+  <button id="estimates"><i data-lucide="info"></i>Estimated measurements</button>
+  <div id="hint" role="status" hidden></div>
+</main>
+<dialog id="dialog"><div id="dialogBody"></div></dialog>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
