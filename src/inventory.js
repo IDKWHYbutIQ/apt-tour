@@ -1,7 +1,39 @@
 import {equipment,surface,onTop,parentOf} from './surfaces.js'
-import {roomAt,ceiling} from './apartment.js'
-import {addFittings,mountHeights,monitorSize,chairSize} from './layout.js'
-import {mounted} from './placement.js'
+import {roomAt,ceiling,listedArea,roomsForArea} from './apartment.js'
+import {addFittings,mountHeights,monitorSize,chairSize,initialLayout} from './layout.js'
+import {mounted,constrain} from './placement.js'
+
+// Exports predating the area correction used 54 m² and had no area field.
+export function loadLayout(data,catalog){
+  if(data?.listedArea===listedArea)return validate(data,catalog)
+  const input=Array.isArray(data)?data:data?.items
+  if(!Array.isArray(input)||input.length>300||(data.listedArea??54)!==54)throw Error('Invalid layout')
+  const oldRooms=roomsForArea(54),ratio=Math.sqrt(listedArea/54)
+  const before=initialLayout(id=>oldRooms.find(r=>r.id===id)),after=initialLayout()
+  const items=input.map(i=>{
+    if(![i.x,i.z,i.w,i.d,i.rotation].every(Number.isFinite))throw Error('Invalid layout')
+    // Refit unchanged built-ins by location, including swapped appliances.
+    const index=before.findIndex(a=>(a.type===i.type||(['washer','dishwasher'].includes(i.type)&&['washer','dishwasher'].includes(a.type)))&&
+      ['x','z','w','d','rotation'].every(k=>Math.abs(a[k]-i[k])<1e-6))
+    if(index>=0){
+      const {x,z,w}=after[index]
+      return {...i,x,z,w}
+    }
+    // Move custom pieces proportionally, retaining their real dimensions.
+    const x=i.x*ratio,z=i.z*ratio,r=roomAt(x,z)
+    if(!r)throw Error('Invalid layout')
+    const pos=i.wall||i.onSurface||i.stored?null:constrain(i,r,x,z)
+    return {...i,x,z,...pos}
+  })
+  // Keep the original desktop offsets when a support moves.
+  for(const [n,i] of items.entries())if(i.onSurface){
+    const base=items.findIndex(a=>a.surfaceId===i.onSurface)
+    if(base<0)throw Error('Invalid surface')
+    i.x=items[base].x+(input[n].x-input[base].x)
+    i.z=items[base].z+(input[n].z-input[base].z)
+  }
+  return validate(Array.isArray(data)?items:{...data,items},catalog)
+}
 
 export function validate(data,catalog){
   const legacy=Array.isArray(data)

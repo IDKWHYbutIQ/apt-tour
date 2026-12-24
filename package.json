@@ -1,7 +1,7 @@
 {
   "name": "roomform",
   "version": "1.0.0",
-  "description": "A walkable Three.js model of a 54 square metre apartment",
+  "description": "A walkable Three.js model of a 49 square metre apartment",
   "scripts": {
     "test": "node --test",
     "dev": "vite",

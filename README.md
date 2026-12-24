@@ -1,6 +1,14 @@
-# Forma · 54 m² apartment
+# Forma · 49 m² apartment
 
-Open `dist/Apartment-54.html` in a modern browser with WebGL 2 to use the bundled tour offline. Click Walk, drag to look around and use WASD, the arrow keys or the touch pad to move. Select a room to jump there. In the overhead views, scroll or pinch to zoom, drag to orbit and Shift-drag to pan. Click the compass to orient the drawing like the original photo. The compass needle points north, using the east-facing Zimmer 2 window as the reference. On the original drawing, east is down and north is right.
+Open `dist/Apartment-49.html` in a modern browser with WebGL 2 to use the bundled tour offline. Click Walk, drag to look around and use WASD, the arrow keys or the touch pad to move. Select a room to jump there. In the overhead views, scroll or pinch to zoom, drag to orbit and Shift-drag to pan. Click the compass to orient the drawing like the original photo. The compass needle points north, using the east-facing Zimmer 2 window as the reference. On the original drawing, east is down and north is right.
+
+## Saving furniture
+
+Inventory autosaves placed and stored pieces after each edit. The status at the top of Inventory shows where the layout was saved.
+
+- With `npm run dev` on localhost, changes also save to `.forma/layout.json` in this project. Reopening the project loads the newer of the project and browser copies. The file stays out of Git and production builds. Use one editor at a time because simultaneous changes are not merged.
+- The standalone HTML and static site save in the current browser. Reopen the same file or site in the same browser profile. Use **Inventory → Export** and **Import** to move furniture to another device or between offline files.
+- The tour converts older 54 m² layouts automatically when available in the same browser storage or imported from JSON. Check your custom furniture for tight clearances after resizing.
 
 ## Lighting
 
@@ -27,7 +35,7 @@ In 3D View or while editing Floor Plan, select a kitchen wall cupboard, extracto
 
 The 50 × 70 cm mirror is centered over the basin. The heater sits about 53 cm to its right. Blue tiles run from the 60 cm tub rim to 160 cm above the floor on the long wall and around the window end, stopping at the sill. The rest of the bathroom has light plaster and neutral floor tiles. These are working assumptions.
 
-The appliances under the kitchen window use estimated 60 × 60 × 85 cm dimensions. The last kitchen unit near the door is shallower to preserve the passage. The bathroom window is modeled at about 90 cm wide with a 119 cm sill. The fixture positions, colors, tile sizes and appliance styles are visual estimates.
+The appliances under the kitchen window use estimated 60 × 60 × 85 cm dimensions. The last kitchen unit near the door is shallower to preserve the passage. The bathroom has a 50 cm basin and a window about 85 cm wide with a 119 cm sill. The fixture positions, colors, tile sizes and appliance styles are visual estimates.
 
 ## Products ready to place
 
@@ -55,7 +63,7 @@ For live updates, leave `npm run dev` running and use the local URL printed by V
 
 ## Measurements
 
-The five approximate rectangular floor outlines come from the supplied photo. Small slants were straightened by eye. Shared walls are aligned. The scale factor in metres per drawing unit is the square root of 54 divided by the summed inside floor area in drawing units. The resulting dimensions are estimates. Rounding happens only for display. Assumptions include a 2.60 m ceiling, a 1.58 m eye level, a level floor and a 54 m² usable inside area excluding stairwell and wall footprints. Interior doors stay open for the walk. Wall heights are reduced in the overview. The light, floor finishes, window details, radiators, fitted kitchen and bathroom are illustrative. The only loose furniture is the JUMMICO desk in Zimmer 1.
+The five approximate rectangular floor outlines come from the supplied photo. Small slants were straightened by eye. Shared walls are aligned. The scale in metres per drawing unit is `sqrt(49 / summed inside floor area in drawing units)`. The 49 m² includes the hall and excludes the stairwell and wall footprints. Room dimensions are estimates and are rounded only for display. The tour assumes a 2.60 m ceiling, a 1.58 m eye level and a level floor. Interior doors stay open for the walk. Wall heights are reduced in the overview. The light, floor finishes, window details, radiators, fitted kitchen and bathroom are illustrative. The only loose furniture in the initial layout is the JUMMICO desk in Zimmer 1.
 
 ## Make changes
 

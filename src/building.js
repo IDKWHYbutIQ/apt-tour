@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {rooms, walls, openings, ceiling, windowSill, windowTop} from './apartment.js'
+import {rooms, walls, openings, ceiling, windowSill, windowTop, scale, width, depth} from './apartment.js'
 import {initialLayout} from './layout.js'
 import {backsplash} from './furniture.js'
 import {finishBathroom} from './bathroom.js'
@@ -87,7 +87,7 @@ export function architecture(walk){
         }
       }
     }
-    box(g,5,ceiling+.04,3.3,11,.08,7.3,ceilingWood)
+    box(g,width/2,ceiling+.04,depth/2,width+1,.08,depth+.76,ceilingWood)
     for(const r of rooms){
       for(const s of [-1,1]){
         box(g,r.cx,ceiling-.024,r.cz+s*(r.d/2-.014),r.w,.048,.028,rail,.006)
@@ -113,7 +113,9 @@ export function floors(){
 }
 export function grounding(){
   const g=new T.Group()
-  for(const [x,z,w,d] of [[5,2.53,10.48,5.55],[1.94,5.82,4.35,1.85]]){
+  // Main exterior rectangle and kitchen projection, in drawing units.
+  for(const rect of [[245,124.5,514,273],[94.5,296,213,70]]){
+    const [x,z,w,d]=rect.map(v=>v*scale)
     shadow(g,x+.07,z+.13,w*1.07,d*1.1,.23,-.202)
     shadow(g,x+.24,z+.32,w*1.12,d*1.22,.19,-.205)
   }

@@ -50,30 +50,34 @@ export function item(type,x,z,rotation=0,w=sizes[type][0]){
   if(type in mountHeights)Object.assign(piece,{wall:'back',y:mountHeights[type]})
   return piece
 }
-export function initialLayout(){
-  const {z,Z,X}=roomById('kitchen'),b=roomById('bath')
+export function initialLayout(room=roomById){
+  const {z,Z,X}=room('kitchen'),b=room('bath')
   const lastWidth=Z-z-.63-1.85
+  // Keep the stove, sink and shallow end unit clear of the doorway.
+  const cupboard=Math.min(.67,(X-.653-sizes.hob[0]-sizes.sink[0]-sizes.endCabinet[0])/2)
+  const stove=.653+2*cupboard,sink=stove+sizes.hob[0],end=sink+sizes.sink[0]
+  const basinWidth=b.w-sizes.tub[0]>=.57?.55:.50
   return addFittings([
     item('cabinet',.328,z+.325,90,.65),
     item('dishwasher',.33,z+.95,90),item('washer',.33,z+1.55,90),
     item('cabinet',.328,z+1.85+lastWidth/2,90,lastWidth),
     item('fridge',.33,Z-.314,90),
     // Continuous return from the window counter to the door wall.
-    // The last 46 cm steps back so the doorway remains clear.
-    item('hutch',.988,z+.325,0,.67),item('hutch',1.658,z+.325,0,.67),
-    item('hob',2.293,z+.325),item('sink',3.043,z+.325),
-    item('endCabinet',(X+3.493)/2,z+.2,0,X-3.493),
+    item('hutch',.653+cupboard/2,z+.325,0,cupboard),
+    item('hutch',.653+1.5*cupboard,z+.325,0,cupboard),
+    item('hob',(stove+sink)/2,z+.325),item('sink',(sink+end)/2,z+.325),
+    item('endCabinet',(X+end)/2,z+.2,0,X-end),
     item('tub',b.X-.933,b.z+.382),
-    item('basin',b.x+.283,b.z+.24),
+    item('basin',b.x+.008+basinWidth/2,b.z+.24,0,basinWidth),
     item('toilet',b.X-.35,b.Z-.327,-90),
     ...[.95,1.55].map(offset=>({...item('cabinet',.328,z+offset,90),stored:true})),
-    item('jummico',.82,roomById('one').Z-.34,180)
-  ])
+    item('jummico',.82,room('one').Z-.34,180)
+  ],room)
 }
 
 // Upgrade legacy floor-only arrangements once. Each fitting then has its own lifecycle.
-export function addFittings(layout){
-  const b=roomById('bath'),k=roomById('kitchen')
+export function addFittings(layout,room=roomById){
+  const b=room('bath'),k=room('kitchen')
   const fittings=[]
   for(const base of layout){
     if(base.stored)continue
@@ -83,7 +87,9 @@ export function addFittings(layout){
       fittings.push(item(type,base.x,k.z+sizes[type][2]/2,0,base.w))
     }
   }
-  for(const [type,offset] of [['mirror',.283],['heater',.815],['shower',b.w-.933]]){
+  const basin=layout.find(i=>i.type==='basin'&&!i.stored&&i.x>=b.x&&i.x<=b.X&&i.z>=b.z&&i.z<=b.Z)
+  const mirror=basin?basin.x-b.x:.258
+  for(const [type,offset] of [['mirror',mirror],['heater',mirror+.532],['shower',b.w-.933]]){
     fittings.push(item(type,b.x+offset,b.z+sizes[type][2]/2))
   }
   return layout.concat(fittings)

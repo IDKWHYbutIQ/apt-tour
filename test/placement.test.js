@@ -12,8 +12,8 @@ test('Grid rounds centers, supports free movement and keeps rotated edges inside
   assert.equal(footprint({...bed,...p}).X,r.X)
   assert.equal(footprint({...bed,...p}).Z,r.Z)
   const added=freePosition(bed,r,[],{},.1)
-  assert.equal(added.x,7.8)
-  assert.equal(added.z,1.7)
+  assert.equal(added.x,7.4)
+  assert.equal(added.z,1.6)
 })
 test('Mounted fixtures change walls, face the room, clamp to ceiling and avoid windows',()=>{
   const r=roomById('one'),i=item('mirror',r.cx,r.cz)

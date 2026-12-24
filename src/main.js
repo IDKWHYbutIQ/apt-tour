@@ -1,7 +1,8 @@
 import {periods} from './lighting.js'
 import {surface,equipment,parentOf,childrenOf,onTop,attach,detach,changePiece} from './surfaces.js'
 import {monitorSize} from './layout.js'
-import {validate} from './inventory.js'
+import {loadLayout} from './inventory.js'
+import {openInventory,snapshot} from './persistence.js'
 import {placed,adjustChair,nearestWall,mounted,alongX,sides,snap,constrain,freePosition,warning} from './placement.js'
 import {drawing} from './drawing.js'
 import './style.css'
@@ -17,26 +18,19 @@ const compact=()=>matchMedia('(max-width:820px),(max-height:600px)').matches
 const area=r=>r.area.toFixed(1)+' m²'
 const size=r=>r.w.toFixed(2)+' × '+r.d.toFixed(2)+' m'
 let selected='',mode='model',editing=false,chosen=null,timer
-let items=initialLayout()
-const storage='forma.54.inventory.v6'
-let grid=.05
-const encode=()=>({version:6,items})
+let grid=.05,storage,saveStatus
+function reportSave(status){
+  saveStatus=status
+  if(el('saveStatus'))el('saveStatus').textContent=status
+}
 try{
-  const storedGrid=localStorage.getItem('forma.grid')
+  storage=window.localStorage
+  const storedGrid=storage.getItem('forma.grid')
   if(['0','0.05','0.1'].includes(storedGrid))grid=Number(storedGrid)
-  const layout=localStorage.getItem(storage)||localStorage.getItem('forma.54.inventory.v5')||localStorage.getItem('forma.54.inventory.v4')
-  if(layout)items=validate(JSON.parse(layout),catalog)
-  else {
-    // Retain the user's previous loose furniture, replacing the old fitted kitchen.
-    const key=['v3','v2','v1'].map(v=>'forma.54.layout.'+v).find(k=>localStorage.getItem(k))
-    if(key){
-      const prior=validate(JSON.parse(localStorage.getItem(key)),catalog)
-      const loose=i=>!i.wall&&!['hob','sink','fridge','cabinet','hutch','endCabinet','tub','toilet','basin','washer','dishwasher'].includes(i.type)
-      items=items.filter(i=>!loose(i)||key.endsWith('v1')).concat(prior.filter(loose))
-    }
-  }
-  el('title').firstChild.textContent=localStorage.getItem('forma.title')||'My apartment'
+  el('title').firstChild.textContent=storage.getItem('forma.title')||'My apartment'
 }catch{}
+const inventory=await openInventory(catalog,storage,import.meta.env.DEV?'/api/layout':null,reportSave)
+let items=inventory.items
 viewer.grid(grid)
 let tab='placed',targetRoom='one',moving=false,grab=null
 const past=[],future=[]
@@ -52,7 +46,7 @@ function save(){
 function persist(){
   if(el('undo'))el('undo').disabled=!past.length
   if(el('redo'))el('redo').disabled=!future.length
-  try{localStorage.setItem(storage,JSON.stringify(encode()))}catch{message('Storage unavailable. Export to save this layout.')}
+  inventory.save(items)
 }
 function message(text){
   el('hint').textContent=text;el('hint').hidden=false
@@ -184,10 +178,10 @@ el('title').onclick=()=>{
   }
 }
 el('estimates').onclick=()=>dialog('Estimated measurements',`
-<p>The five inside floor outlines were scaled proportionally to 54 m². The hall is included. Walls and the shared staircase are excluded.</p>
+<p>The five inside floor outlines were scaled proportionally to ${listedArea} m². The hall is included. Walls and the shared staircase are excluded.</p>
 <table><tr><th>Room</th><th>Inside dimensions</th><th>Area</th></tr>
 ${rooms.map(r=>`<tr><td>${r.name}</td><td>${size(r)}</td><td>${area(r)}</td></tr>`).join('')}
-<tr><th>Total</th><td></td><th>54 m²</th></tr></table>
+<tr><th>Total</th><td></td><th>${listedArea} m²</th></tr></table>
 <p>Photo perspective, wall thickness and rounding affect these estimates. The assumed ceiling height is 2.60 m. Windows, fittings and finishes are illustrative. Verify clearances on site before ordering furniture.</p><button class="outline" id="downloadPlan">Download floor plan</button>`)
 el('help').onclick=()=>dialog('Tour guide',`
 <p><strong>3D View</strong> &nbsp; Drag to orbit. Scroll or pinch to zoom. Right-drag or Shift-drag to pan. Select a room to focus on it.</p>
@@ -200,7 +194,7 @@ el('dialogBody').addEventListener('click',e=>{
   if(e.target.id!=='downloadPlan')return
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([drawing()],{type:'image/svg+xml'}))
-  link.download='Apartment-54.svg';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+  link.download=`Apartment-${listedArea}.svg`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 })
 el('dialogBody').addEventListener('click',e=>{if(e.target.id==='measureHelp')el('estimates').click()})
 function edit(open,selection=null){
@@ -421,14 +415,14 @@ function listPanel(a){
   }
   el('export').onclick=()=>{
     const link=document.createElement('a')
-    link.href=URL.createObjectURL(new Blob([JSON.stringify(encode(),null,2)],{type:'application/json'}))
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(items),null,2)],{type:'application/json'}))
     link.download='forma-inventory.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
   }
   el('import').onclick=()=>{
     const file=document.createElement('input')
     file.type='file';file.accept='.json'
     file.onchange=async()=>{
-      try{items=validate(JSON.parse(await file.files[0].text()),catalog);save();changeTab('placed');message('Layout and inventory imported')}
+      try{items=loadLayout(JSON.parse(await file.files[0].text()),catalog);save();changeTab('placed');message('Layout and inventory imported')}
       catch{message('Choose a valid Forma layout file')}
     }
     file.click()
@@ -629,6 +623,7 @@ function panel(){
     <button class="icon" title="Undo" id="undo" ${past.length?'':'disabled'}>${icon('undo-2')}</button>
     <button class="icon" title="Redo" id="redo" ${future.length?'':'disabled'}>${icon('redo-2')}</button>
     <button class="icon" id="endEdit" title="Close inventory">${icon('x')}</button></div>
+    <div id="saveStatus" role="status">${saveStatus}</div>
     <label class="snap">${icon('grid-2x2')}Snap to grid<select id="snap">
     <option value="0">Off</option><option value="0.05">5 cm</option><option value="0.1">10 cm</option></select></label>`
   if(chosen)itemPanel(a)

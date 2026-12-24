@@ -6,7 +6,7 @@ import {placed,freePosition,constrain,warning} from '../src/placement.js'
 const pieces=placed(initialLayout())
 test('Five inside areas sum to the advertised total',()=>{
   assert.equal(rooms.length,5)
-  assert.ok(Math.abs(rooms.reduce((s,r)=>s+r.area,0)-54)<1e-8)
+  assert.ok(Math.abs(rooms.reduce((s,r)=>s+r.area,0)-49)<1e-8)
 })
 test('All pieces fit, with only the JUMMICO desk in Zimmer 1',()=>{
   for(const i of pieces){
@@ -24,7 +24,8 @@ test('Walls, closed entrance and windows block walking, all four interior doors 
   for(const o of doors)assert.ok(passable(o.cx,o.cz,pieces))
 })
 test('All rooms reachable on foot from the entrance with the fitted pieces visible',()=>{
-  const queue=[[133,97]],seen=new Set(),visited=new Set()
+  const entry=openings.find(o=>o.type==='entry')
+  const queue=[[Math.round(entry.cx*20),Math.round((entry.z-.27)*20)]],seen=new Set(),visited=new Set()
   for(let i=0;i<queue.length;i++){
     const [a,b]=queue[i],key=a+','+b
     if(seen.has(key))continue
