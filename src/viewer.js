@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {footprint,rooms,roomAt,roomById,walls,openings,passable,spawnPoint} from './apartment.js'
+import {footprint,rooms,roomAt,roomById,walls,openings,passable,spawnPoint,scale} from './apartment.js'
 import {createLighting} from './lighting.js'
 import {surface} from './surfaces.js'
 import {architecture,grounding,floors} from './building.js'
@@ -136,9 +136,10 @@ function rotate(a){
 }
 function jump(id){
   const r=roomById(id||'hall')
+  // Keep the walk viewpoints anchored to the floor plan.
   const preferred={
-    hall:[6.65,4.84],one:[2.24,1.04],two:[6.28,2.41],kitchen:[3.22,6.30],bath:[7.63,4.84]
-  }[r.id]
+    hall:[326,237],one:[110,51],two:[308,118],kitchen:[158,309],bath:[378,237]
+  }[r.id].map(v=>v*scale)
   const spawn=preferred&&passable(...preferred,activeItems(),.21)?{x:preferred[0],z:preferred[1]}:spawnPoint(r,activeItems())
   if(!spawn){viewer.message('No free space in this room');return false}
   eye.position.set(spawn.x,1.58,spawn.z)

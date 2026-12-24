@@ -1,8 +1,8 @@
-import {rooms, openings, walls, depth, width} from './apartment.js'
+import {rooms, openings, walls, depth, width, listedArea, roomById} from './apartment.js'
 
 // Project world space into the uploaded plan's original orientation.
 export function drawing(){
-  const unit=84,X=z=>448+(depth/2-z)*unit,Y=x=>182+x*unit
+  const unit=840/width,X=z=>448+(depth/2-z)*unit,Y=x=>182+x*unit
   const lines=[]
   function line(a,b,c,d,stroke='#567a72',w=1.2){
     lines.push(`<path d="M${a} ${b} L${c} ${d}" stroke="${stroke}" stroke-width="${w}"/>`)
@@ -23,7 +23,7 @@ export function drawing(){
     else text(position-8,(a+b)/2,label,14,500,'middle','#243732',-90)
   }
   text(60,55,'My apartment',30,700,'start')
-  text(830,55,'54 m²',28,700,'end','#146653')
+  text(830,55,listedArea+' m²',28,700,'end','#146653')
   text(60,84,'Estimated inside dimensions  /  Based on the supplied floor plan',16,400,'start')
   line(60,105,830,105,'#c7d3ce')
   // East is down on the source plan. The north arrow therefore points right.
@@ -47,7 +47,7 @@ export function drawing(){
       for(const f of [.35,.65])line(l,t+f*(b-t),r,t+f*(b-t),'#497b89',1.8)
     }else{
       const vertical=o.axis==='x',len=vertical?b-t:r-l
-      const upper=o.x<5.55,entry=o.type==='entry'
+      const upper=o.x<roomById('two').x,entry=o.type==='entry'
       const u=vertical?r:upper?r:l,v=upper?t:b
       const dx=vertical?len:0,dy=vertical?0:(upper?-len:len)
       const x0=vertical?r:upper?l:r,y0=vertical?(upper?b:t):v
@@ -58,7 +58,7 @@ export function drawing(){
     }
   }
   line(60,1117,830,1117,'#c7d3ce')
-  text(60,1151,'The five room outlines were scaled to 54 m², excluding walls and shared stairs.',15,400,'start')
+  text(60,1151,`The five room outlines were scaled to ${listedArea} m², excluding walls and shared stairs.`,15,400,'start')
   text(60,1176,'Openings are approximate. Verify critical dimensions before buying furniture.',15,400,'start')
   return `<svg xmlns="http://www.w3.org/2000/svg" width="890" height="1220" viewBox="0 0 890 1220" font-family="Arial, sans-serif"><rect width="100%" height="100%" fill="white"/>${lines.join('\n')}</svg>`
 }

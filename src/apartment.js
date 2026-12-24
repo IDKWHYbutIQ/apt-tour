@@ -1,11 +1,11 @@
 // Plan coordinates in rectified drawing units. X goes down the original
 // image (east, toward the Zimmer 2 window) and Z goes left (south).
 // Rooms are measured to the inside faces of walls.
-export const listedArea = 54
+export const listedArea = 49
 export const ceiling = 2.6
 export const bathSill=1.19
 export const windowTop=2.28
-export const windowSill=o=>o.side==='right'&&o.cz>3.5?bathSill:.83
+export const windowSill=o=>o.side==='right'&&o.cz>roomById('bath').z?bathSill:.83
 const trace = [
   ['one','Zimmer 1','bed',0,0,262,168],
   ['two','Zimmer 2','bed',271,0,490,168],
@@ -13,11 +13,14 @@ const trace = [
   ['bath','Bad','bath',367,176,490,251],
   ['hall','Flur','door-open',201,176,359,251]
 ]
-export const scale = Math.sqrt(listedArea/trace.reduce((n,[,,,x,z,X,Z])=>n+(X-x)*(Z-z),0))
-export const rooms = trace.map(([id,name,icon,a,b,c,d])=>{
-  const [x,z,X,Z]=[a,b,c,d].map(v=>v*scale)
+const tracedArea=trace.reduce((n,[,,,x,z,X,Z])=>n+(X-x)*(Z-z),0)
+const scaleForArea=area=>Math.sqrt(area/tracedArea)
+export const scale = scaleForArea(listedArea)
+export const roomsForArea = area=>trace.map(([id,name,icon,a,b,c,d])=>{
+  const [x,z,X,Z]=[a,b,c,d].map(v=>v*scaleForArea(area))
   return {id,name,icon,x,z,X,Z,w:X-x,d:Z-z,cx:(x+X)/2,cz:(z+Z)/2,area:(X-x)*(Z-z)}
 })
+export const rooms = roomsForArea(listedArea)
 export const roomById = id=>rooms.find(r=>r.id===id)
 export const roomAt = (x,z)=>rooms.find(r=>x>=r.x&&x<=r.X&&z>=r.z&&z<=r.Z)
 export const width=490*scale, depth=321*scale
