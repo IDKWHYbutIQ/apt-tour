@@ -22,12 +22,20 @@ The tour starts in morning mode with one warm-white 420-lumen bulb per room, at 
 
 ## Arrange the apartment
 
-Click or tap a piece in 3D View or Floor Plan to edit it. Drag to move directly, or select Move and tap a free floor spot. The room dropdown tries to place the item on a clear patch of floor in another room. Inventory shows a 5 cm grid by default. Change it to 10 cm or Off. Dragging, tapping Move and using arrow keys snap the center to the grid, with room edges taking priority. Turn snapping off for 1 cm arrow steps. Shift moves 10 cm and R rotates. Type coordinates for exact positions. Restoring a stored piece tries its previous position first. Manual placement allows overlap and gives a warning. A warning does not measure clearances to the moving parts of appliances or a swinging door.
+Click or tap a piece in 3D View or Floor Plan to edit it. Drag to move directly, or select Move and tap a free floor spot. The room dropdown tries to place the item on a clear patch of floor in another room. Inventory shows a 5 cm grid by default. Change it to 10 cm or Off. Dragging, tapping Move and using arrow keys snap the center to the grid, with room edges taking priority. Turn snapping off for 1 cm arrow steps. Shift moves 10 cm and R rotates. Type coordinates for exact positions. Restoring a stored piece tries its previous position first. Manual placement allows overlap and gives a warning. The depths for opening doors and drawers are typical values, so check the product sheet when it is tight.
 
 - **Placed** lists the current pieces by room. Copy creates a separate piece in an available spot. Store takes a piece off the floor and keeps its dimensions. Delete removes the item from the inventory.
 - **Stored** lets you choose a destination and place an item again. It starts empty.
 - **Catalog** adds a new item from the model library. The washing machine and dishwasher also have a swap command when both are placed.
-- Undo and redo are available at the top of Inventory, including after deletion. Use Export to keep a JSON copy of placed and stored items. Import it in another copy of this version. Local browser storage depends on the browser and the location of the HTML file.
+- The menu at the top of Inventory holds up to 12 named layouts. The plus button saves the current arrangement as a new layout and opens it. The open layout autosaves, so switching never loses edits. Undo history starts fresh after a switch.
+- A green floor area shows the space that the doors, flap or drawers of the selected piece need. It turns orange with a warning if a wall, radiator or other furniture is in the way. Chairs and room doors are ignored because they move. New pieces prefer spots that keep these areas free.
+- Undo and redo are available at the top of Inventory, including after deletion. Use Export to keep a JSON copy of all layouts and measurements. Import adds them next to your own layouts. Local browser storage depends on the browser and the location of the HTML file.
+
+## Measure and open doors
+
+Press the ruler or **M** and click two points in any view. Points stick to walls, windows, doors and furniture edges, and nearly straight lines become straight. The label splits a slanted line into east–west, north–south and height. Escape ends measuring.
+
+Click a room door to close or open it, or press **E** next to it while walking. A closed door blocks the way and keeps daylight out of the hall. The glazed kitchen and Zimmer 1 doors let some through. Doors start in the filmed position on every visit.
 
 ## Interior details
 
@@ -63,6 +71,8 @@ For live updates, leave `npm run dev` running and use the local URL printed by V
 
 ## Measurements
 
+**Measurements → Enter my measurements** replaces the estimates with what you measured on site. Entered sizes are used exactly. The other lengths adjust within their error so that both rows of rooms still end at the same facade, and the form reports lengths that cannot fit together. Fitted kitchen and bathroom pieces return to their place. Your own furniture keeps its distance to the nearest walls and moves to Stored if a room became too small. The sizes are saved in the browser and travel with exported layouts.
+
 The rooms were measured from a 58 second walkthrough video (576 × 1024 pixels, about 450 pixels focal length). For each room, fixed points such as corners, tile joints, cabinet edges and window frames were marked in several frames. Camera positions, lens and room dimensions were then solved together, so that all points line up. The scale comes from parts with standard sizes: 15 cm wall tiles, 60 cm kitchen units and 198.5 cm door leaves.
 
 | Room | Video alone | Used | Before |
@@ -87,11 +97,11 @@ The tour assumes a 1.58 m eye level and a level floor. Interior doors stay open 
 
 ## Make changes
 
-- src/apartment.js holds the measured rooms, walls, windows, doors with their hinges, radiators, boxed pipes, lamp positions and collision logic, all in metres. X runs east, Z runs south, Y is height.
+- src/survey.js holds the room sizes with their error and fits on-site measurements. src/apartment.js derives the rooms, walls, windows, doors with their hinges, radiators, boxed pipes, lamp positions and collision logic, all in metres. X runs east, Z runs south, Y is height.
 - src/drawing.js generates the matching dimensioned plan. Update label offsets if the apartment changes.
 - src/layout.js holds the catalog dimensions and initial placements. src/furniture.js holds the catalog, with the models in src/kitchen.js, src/bathroom.js, src/appliances.js and src/loose.js. Edit the initial layout, then use Inventory → Restore original layout to load it over a previously saved arrangement. Export any edits you need to keep first.
-- src/viewer.js owns rendering, walking and camera presets. src/building.js builds the overview and full-height versions, src/doors.js the doors, src/fixtures.js the small fixed details and src/tiles.js the wall tiles. src/materials.js controls finishes, src/outside.js the window views.
-- The inventory panel supports adding, moving, rotating and resizing items. Exports use a version 7 JSON object with an items array. Each entry has type, x, z, w, h, d, rotation in degrees and an optional stored flag. Mounted items include wall and y. Versions 4 to 6 are converted when loaded. Earlier Yicensen frames gain the mattress. Surface IDs link devices to furniture and monitor settings are saved per device. Changes save locally when the browser permits storage. Layout files reference model keys, so keep the matching catalog with a saved layout.
+- src/viewer.js owns rendering, walking and camera presets. src/building.js builds the overview and full-height versions, src/doors.js the doors, src/fixtures.js the small fixed details and src/tiles.js the wall tiles. src/materials.js controls finishes, src/outside.js the window views. src/merge.js joins parts that share a material after they are built, so mark anything that moves later with `userData.live`. src/measure.js holds the ruler logic.
+- The inventory panel supports adding, moving, rotating and resizing items. Exports use a version 7 JSON object with an items array for the open layout, its name, the other layouts and the survey. Each entry has type, x, z, w, h, d, rotation in degrees and an optional stored flag. Mounted items include wall and y. Versions 4 to 6 are converted when loaded. Earlier Yicensen frames gain the mattress. Surface IDs link devices to furniture and monitor settings are saved per device. Changes save locally when the browser permits storage. Layout files reference model keys, so keep the matching catalog with a saved layout.
 - To add a product, add its unique key in sizes in src/layout.js with [width, height, depth] in metres. In the catalog in src/furniture.js add the same key with the display name, size and either build(group) or url. For example, use `oakDesk: {name:'Oak desk',size:sizes.oakDesk,url:'/models/oak-desk.glb'}` with the corresponding file in public/models. GLBs should face +Z with +Y up. The loader centers the footprint, fits the stated dimensions and puts the bottom on the floor. Use a self-contained GLB with embedded textures. External GLBs require the served site. To keep standalone support, use a procedural builder or embed the GLB as a data URL.
 - For a procedural product use the shape helpers in src/shapes.js. Center geometry horizontally at the origin and use y=0 for floor contact. Exact dimensions should come from product specifications. Photographs alone do not establish hidden details.
 

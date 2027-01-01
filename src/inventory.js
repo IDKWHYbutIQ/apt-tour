@@ -1,5 +1,6 @@
 import {equipment,surface,onTop,parentOf} from './surfaces.js'
-import {roomAt,roomById,ceiling,listedArea,legacyRooms} from './apartment.js'
+import {roomAt,roomById,ceiling,listedArea,legacyRooms,roomsFor,footprint} from './apartment.js'
+import {survey,readSurvey,sameSurvey} from './survey.js'
 import {mountHeights,monitorSize,chairSize,initialLayout} from './layout.js'
 import {mounted,constrain,warning,freePosition} from './placement.js'
 
@@ -10,7 +11,10 @@ export const layoutVersion=7
 // Version 7 uses the surveyed rooms. Older layouts keep their loose furniture and
 // stored items, but the kitchen and bathroom are replaced with the real fittings.
 export function loadLayout(data,catalog){
-  if(data?.version===layoutVersion&&data.listedArea===listedArea)return validate(data,catalog)
+  if(data?.version===layoutVersion&&data.listedArea===listedArea){
+    const source=readSurvey(data.survey)
+    return validate(sameSurvey(source,survey)?data:{...data,items:refit(data.items,roomsFor(source.measured),catalog)},catalog)
+  }
   const input=Array.isArray(data)?data:[4,5,6].includes(data?.version)?data.items:null
   const area=data?.listedArea??54
   if(!Array.isArray(input)||input.length>300||![49,54].includes(area))throw Error('Invalid layout')
@@ -50,9 +54,64 @@ export function loadLayout(data,catalog){
   return validate({version:layoutVersion,items},catalog)
 }
 
+// Checks that do not depend on the room sizes, for the project file as well.
+export function wellFormed(items,catalog){
+  return Array.isArray(items)&&items.length<=300&&items.every(i=>i&&Object.hasOwn(catalog,i.type)&&
+    [i.w,i.h,i.d].every(n=>Number.isFinite(n)&&n>=.01&&n<=12)&&[i.x,i.z,i.rotation].every(Number.isFinite))
+}
+
+// Carry furniture over when the rooms were measured again. Fitted pieces return
+// to their place, everything else keeps its distance to the nearest walls.
+export function refit(items,before,catalog){
+  if(!wellFormed(items,catalog))throw Error('Invalid layout')
+  const old=initialLayout(id=>before.find(r=>r.id===id)),fitted=initialLayout()
+  const near=(a,b)=>Math.abs(a-b)<.002
+  const moved=items.map(i=>{
+    const r=before.find(r=>i.x>=r.x-1e-6&&i.x<=r.X+1e-6&&i.z>=r.z-1e-6&&i.z<=r.Z+1e-6)
+    if(!r)throw Error('Invalid layout')
+    const n=old.findIndex(a=>a.type===i.type&&near(a.x,i.x)&&near(a.z,i.z)&&a.rotation===i.rotation&&near(a.w,i.w))
+    if(n>=0)return {...i,x:fitted[n].x,z:fitted[n].z,w:fitted[n].w}
+    const next=roomById(r.id),b=footprint(i)
+    const along=(v,lo,hi)=>b[lo]-r[lo]<=r[hi]-b[hi]?next[lo]+v-r[lo]:next[hi]+v-r[hi]
+    return {...i,x:along(i.x,'x','X'),z:along(i.z,'z','Z')}
+  })
+  moved.forEach((i,n)=>{
+    const support=i.onSurface===undefined?-1:items.findIndex(a=>a.surfaceId===i.onSurface)
+    if(support>=0){
+      i.x=moved[support].x+items[n].x-items[support].x
+      i.z=moved[support].z+items[n].z-items[support].z
+      return
+    }
+    const r=roomById(before.find(r=>items[n].x>=r.x-1e-6&&items[n].x<=r.X+1e-6&&items[n].z>=r.z-1e-6&&items[n].z<=r.Z+1e-6).id)
+    const pos=constrain(i,r,i.x,i.z)
+    if(pos)Object.assign(i,pos)
+    else Object.assign(i,{x:r.cx,z:r.cz,stored:true},i.wall&&{w:Math.min(i.w,r.w,r.d),h:Math.min(i.h,ceiling)})
+  })
+  // A device whose desk no longer fits moves to storage with it.
+  for(const i of moved)if(i.onSurface!==undefined){
+    const base=moved.find(a=>a.surfaceId===i.onSurface)
+    if(!base||base.stored||!onTop(i,base,i.x,i.z)){
+      const r=roomAt(base?.x,base?.z)??roomById('one')
+      delete i.onSurface;delete i.y;Object.assign(i,{x:r.cx,z:r.cz,stored:true})
+    }
+  }
+  return moved
+}
+
+// Other named arrangements saved next to the current one.
+export const layoutLimit=12
+export const layoutName=(name,fallback='Layout')=>(typeof name==='string'&&name.trim().slice(0,40))||fallback
+export function loadOthers(data,catalog){
+  const list=Array.isArray(data?.layouts)?data.layouts.slice(0,layoutLimit-1):[]
+  return list.flatMap((l,n)=>{
+    try{return [{name:layoutName(l?.name,'Layout '+(n+2)),items:loadLayout({...data,items:l.items},catalog)}]}
+    catch{return []}
+  })
+}
+
 export function validate(data,catalog){
   const input=data?.version===layoutVersion?data.items:null
-  if(!Array.isArray(input)||input.length>300||!input.every(i=>i&&Object.hasOwn(catalog,i.type)&&[i.w,i.h,i.d].every(n=>Number.isFinite(n)&&n>=.01&&n<=12)&&[i.x,i.z,i.rotation].every(Number.isFinite)&&roomAt(i.x,i.z)))throw Error('Invalid layout')
+  if(!wellFormed(input,catalog)||!input.every(i=>roomAt(i.x,i.z)))throw Error('Invalid layout')
   for(const i of input){
     const range=catalog[i.type].lift
     if(range&&(i.h<range[0]/100||i.h>range[1]/100))throw Error('Desk outside lift range')

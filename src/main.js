@@ -1,23 +1,25 @@
+import './firstPaint.js'
 import {periods} from './lighting.js'
+import {survey,fields,solve,storeSurvey,sameSurvey} from './survey.js'
 import {surface,equipment,parentOf,childrenOf,onTop,attach,detach,changePiece} from './surfaces.js'
 import {monitorSize} from './layout.js'
-import {loadLayout} from './inventory.js'
-import {openInventory,snapshot} from './persistence.js'
-import {placed,adjustChair,nearestWall,mounted,alongX,sides,snap,constrain,freePosition,warning} from './placement.js'
+import {layoutName,layoutLimit} from './inventory.js'
+import {openInventory,openSnapshot,snapshot} from './persistence.js'
+import {placed,adjustChair,nearestWall,mounted,alongX,sides,snap,constrain,freePosition,warning,openingWarning,frontZone} from './placement.js'
 import {drawing} from './drawing.js'
 import './style.css'
-import {createIcons,Sun,Lightbulb,Box,Scan,Footprints,Sofa,CircleHelp,Maximize,ChevronUp,Grid2x2,Bed,CookingPot,Bath,DoorOpen,Tags,Ruler,Armchair,Minus,Plus,RotateCcw,RotateCw,LogOut,Info,Pencil,X,Trash2,Undo2,Download,Upload,ChevronLeft,Package,Archive,Copy,Redo2,ChevronRight,Move} from 'lucide'
-import {rooms,roomById,roomAt,listedArea,ceiling} from './apartment.js'
+import {createIcons,Sun,Lightbulb,Box,Scan,Footprints,Sofa,CircleHelp,Maximize,ChevronUp,Grid2x2,Bed,CookingPot,Bath,DoorOpen,Tags,Ruler,Armchair,Minus,Plus,RotateCcw,RotateCw,LogOut,Info,Pencil,X,Trash2,Undo2,Download,Upload,ChevronLeft,Package,Archive,Copy,Redo2,ChevronRight,Move,CopyPlus} from 'lucide'
+import {rooms,roomById,roomAt,listedArea,shownArea,ceiling,size as dimensions,measuredOnSite} from './apartment.js'
 import {catalog,item,initialLayout} from './furniture.js'
 import {viewer} from './viewer.js'
-const icons=()=>createIcons({icons:{Sun,Lightbulb,Box,Scan,Footprints,Sofa,CircleHelp,Maximize,ChevronUp,Grid2x2,Bed,CookingPot,Bath,DoorOpen,Tags,Ruler,Armchair,Minus,Plus,RotateCcw,RotateCw,LogOut,Info,Pencil,X,Trash2,Undo2,Download,Upload,ChevronLeft,Package,Archive,Copy,Redo2,ChevronRight,Move}})
+const icons=()=>createIcons({icons:{Sun,Lightbulb,Box,Scan,Footprints,Sofa,CircleHelp,Maximize,ChevronUp,Grid2x2,Bed,CookingPot,Bath,DoorOpen,Tags,Ruler,Armchair,Minus,Plus,RotateCcw,RotateCw,LogOut,Info,Pencil,X,Trash2,Undo2,Download,Upload,ChevronLeft,Package,Archive,Copy,Redo2,ChevronRight,Move,CopyPlus}})
 const el=id=>document.getElementById(id)
 const all=q=>[...document.querySelectorAll(q)]
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const compact=()=>matchMedia('(max-width:820px),(max-height:600px)').matches
 const area=r=>r.area.toFixed(1)+' m²'
 const size=r=>r.w.toFixed(2)+' × '+r.d.toFixed(2)+' m'
-let selected='',mode='model',editing=false,chosen=null,timer
+let selected='',mode='model',editing=false,measuring=false,chosen=null,timer
 let grid=.05,storage,saveStatus
 function reportSave(status){
   saveStatus=status
@@ -30,6 +32,10 @@ try{
   el('title').firstChild.textContent=storage.getItem('forma.title')||'My apartment'
 }catch{}
 const inventory=await openInventory(catalog,storage,import.meta.env.DEV?'/api/layout':null,reportSave)
+if(inventory.survey&&storeSurvey(inventory.survey)){
+  location.reload()
+  await new Promise(()=>{})
+}
 let items=inventory.items
 viewer.grid(grid)
 let tab='placed',targetRoom='one',moving=false,grab=null
@@ -53,11 +59,30 @@ function message(text){
   clearTimeout(timer);timer=setTimeout(()=>el('hint').hidden=true,3300)
 }
 viewer.message=message
+viewer.onStart=()=>{
+  el('loading').classList.add('done')
+  setTimeout(()=>el('loading').remove(),300)
+}
+let waiting
+viewer.onBusy=on=>{
+  clearTimeout(waiting)
+  if(on)waiting=setTimeout(()=>message('Preparing the light…'),200)
+}
+function measure(on){
+  if(on&&editing)edit(false)
+  measuring=on
+  viewer.measure(on)
+  for(const b of all('[data-measure]'))b.setAttribute('aria-pressed',on)
+  labels()
+  if(on)message('Mark two points to measure between them')
+  else el('hint').hidden=true
+}
+for(const b of all('[data-measure]'))b.onclick=()=>{measure(!measuring);b.blur()}
 const list=[{id:'',name:'All rooms',icon:'grid-2x2'},...rooms]
-el('roomlist').innerHTML=list.map(r=>`<button data-room="${r.id}">${icon(r.icon)}${r.name}<span>${r.id?area(r):listedArea+' m²'}</span></button>`).join('')
+el('roomlist').innerHTML=list.map(r=>`<button data-room="${r.id}">${icon(r.icon)}${r.name}<span>${r.id?area(r):shownArea+' m²'}</span></button>`).join('')
 function labels(){
   const show=el('names').checked,measure=el('dims').checked
-  el('labels').hidden=editing||mode==='walk'||(!show&&!measure)
+  el('labels').hidden=editing||measuring||mode==='walk'||(!show&&!measure)
   el('labels').replaceChildren()
   viewer.labels(rooms.map(r=>{
     const node=document.createElement('button')
@@ -154,8 +179,10 @@ el('full').onclick=async()=>{
   }catch{message('Full screen is unavailable in this browser')}
 }
 document.addEventListener('keydown',e=>{
+  if(!el('dialog').open&&!/INPUT|SELECT/.test(e.target.tagName)&&e.key.toLowerCase()==='m'&&!e.ctrlKey&&!e.metaKey)measure(!measuring)
   if(e.key==='Escape'&&!el('dialog').open){
-    if(mode==='walk')switchMode('model')
+    if(measuring)measure(false)
+    else if(mode==='walk')switchMode('model')
     else if(moving)setMoving(false)
     else if(chosen)pick(null)
     else if(editing)edit(false)
@@ -178,17 +205,40 @@ el('title').onclick=()=>{
   }
 }
 el('estimates').onclick=()=>dialog('Measurements',`
-<p>These sizes come from the walkthrough video. Camera positions were solved from fixed points in 38 frames, with the 15 cm wall tiles, 60 cm appliances and standard door leaves as scale. The result was then balanced with the floor plan and the listed ${listedArea} m². The hall is included. Walls and the shared staircase are excluded.</p>
+<p>${measuredOnSite?'You entered '+Object.keys(survey.measured).length+' of '+fields.length+' measurements. The other sizes still':'These sizes'} come from the walkthrough video. Camera positions were solved from fixed points in 38 frames, with the 15 cm wall tiles, 60 cm appliances and standard door leaves as scale. The result was then balanced with the floor plan and the listed ${listedArea} m². The hall is included. Walls and the shared staircase are excluded.</p>
 <table><tr><th>Room</th><th>Inside dimensions</th><th>Area</th></tr>
 ${rooms.map(r=>`<tr><td>${r.name}</td><td>${size(r)}</td><td>${area(r)}</td></tr>`).join('')}
-<tr><th>Total</th><td></td><th>${listedArea} m²</th></tr></table>
-<p>Expect an error of 3–7 cm in the kitchen and bathroom, 5–10 cm in Zimmer 2 and the hall, and up to 15 cm in Zimmer 1. The ceiling is about ${ceiling.toFixed(2)} m high (± 4 cm). The Zimmer 1 window was barely visible in the video, so its size is copied from Zimmer 2. Measure on site before ordering anything that has to fit exactly.</p><button class="outline" id="downloadPlan">Download floor plan</button>`)
+<tr><th>Total</th><td></td><th>${shownArea} m²</th></tr></table>
+<p>Expect an error of 3–7 cm in the kitchen and bathroom, 5–10 cm in Zimmer 2 and the hall, and up to 15 cm in Zimmer 1. The ceiling is about ${ceiling.toFixed(2)} m high (± 4 cm). The Zimmer 1 window was barely visible in the video, so its size is copied from Zimmer 2. Measure on site before ordering anything that has to fit exactly.</p><div class="row choices"><button class="primary" id="enterSizes">Enter my measurements</button><button class="outline" id="downloadPlan">Download floor plan</button></div>`)
+function measurementForm(){
+  const cm=v=>Number((v*100).toFixed(1))
+  dialog('Enter measurements',`<p>Fill in what you measured on site, in centimetres, between finished walls. Leave the rest empty. Empty sizes stay estimates and adjust so that the rooms still fit together. Your furniture keeps its distance to the nearest walls.</p>
+    <form id="sizes" novalidate>${[...new Set(fields.map(f=>f.group))].map(group=>`<h3>${group}</h3>`+fields.filter(f=>f.group===group).map(f=>
+      `<label><span>${f.label}</span><input type="number" step="0.1" inputmode="decimal" name="${f.id}" value="${survey.measured[f.id]===undefined?'':cm(survey.measured[f.id])}" placeholder="${cm(dimensions[f.id])}"><small>${survey.measured[f.id]===undefined?'± '+cm(f.error):''}</small></label>`).join('')).join('')}
+      <div id="sizesError" class="warning" role="alert"></div>
+      <div class="row choices"><button class="primary">Apply</button>${measuredOnSite?'<button type="button" class="outline" id="clearSizes">Back to the video sizes</button>':''}</div></form>`)
+  const apply=measured=>{
+    try{solve(measured)}catch(error){el('sizesError').textContent=error.message;return}
+    if(sameSurvey({measured},survey)){el('dialog').close();return}
+    if(storeSurvey({measured,changedAt:Math.max(Date.now(),survey.changedAt+1)}))location.reload()
+    else el('sizesError').textContent='This browser does not allow saving, so the sizes cannot be applied.'
+  }
+  el('sizes').onsubmit=e=>{
+    e.preventDefault()
+    const inputs=[...el('sizes').querySelectorAll('input')]
+    const bad=inputs.find(i=>i.validity.badInput)
+    if(bad){el('sizesError').textContent='Enter numbers only';bad.focus();return}
+    apply(Object.fromEntries(inputs.filter(i=>i.value!=='').map(i=>[i.name,Math.round(i.valueAsNumber*10)/1000])))
+  }
+  if(el('clearSizes'))el('clearSizes').onclick=()=>apply({})
+}
 el('help').onclick=()=>dialog('Tour guide',`
 <p><strong>3D View</strong> &nbsp; Drag to orbit. Scroll or pinch to zoom. Right-drag or Shift-drag to pan. Select a room to focus on it.</p>
 <p><strong>Floor Plan</strong> &nbsp; Drag to pan. Use the compass to match the orientation of your blueprint. Turn on Dimensions for approximate inside lengths.</p>
 <p><strong>Lighting</strong> &nbsp; In Rooms, choose morning for the east-facing Zimmer 2 window, afternoon for the west side, overcast for soft daylight, or evening for the bulbs alone. The 420 lm switch controls one warm bulb per room. The compass needle points north. Sun angles and reflected light are estimates.</p>
-<p><strong>Walk</strong> &nbsp; Drag to look around. Move with WASD, turn with the left and right arrows, or tap a nearby floor. The Rooms menu lets you jump to any room.</p>
-<p><strong>Inventory</strong> &nbsp; Drag pieces directly in 3D View or Floor Plan. Select an item to move it to another room, rotate it, duplicate it or store it. Choose 5 cm, 10 cm or Off for grid snapping. Select a monitor or PC case and use Place on to choose a desk, cabinet or floor. Move also lets you tap a surface. Drag a wall fitting to another wall and adjust its height in Inventory. Typed measurements override snapping. Stored pieces keep their dimensions. Use Catalog for new pieces. Export to keep a copy of the layout and inventory.</p>
+<p><strong>Walk</strong> &nbsp; Drag to look around. Move with WASD, turn with the left and right arrows, or tap a nearby floor. Click a door to open or close it, or press E next to one. The Rooms menu lets you jump to any room.</p>
+<p><strong>Measure</strong> &nbsp; Press the ruler or M, then click two points in any view. Points stick to walls, windows, doors and furniture edges. The label also splits a slanted line into east–west, north–south and height.</p>
+<p><strong>Inventory</strong> &nbsp; Drag pieces directly in 3D View or Floor Plan. Select an item to move it to another room, rotate it, duplicate it or store it. Choose 5 cm, 10 cm or Off for grid snapping. Select a monitor or PC case and use Place on to choose a desk, cabinet or floor. Move also lets you tap a surface. Drag a wall fitting to another wall and adjust its height in Inventory. Typed measurements override snapping. Stored pieces keep their dimensions. Use Catalog for new pieces. The green floor area shows the space that doors and drawers need to open. Save several layouts under different names and switch between them at the top of Inventory. Export keeps a copy of all layouts.</p>
 <button class="outline" id="measureHelp">How were the rooms measured?</button>`)
 el('dialogBody').addEventListener('click',e=>{
   if(e.target.id!=='downloadPlan')return
@@ -196,8 +246,12 @@ el('dialogBody').addEventListener('click',e=>{
   link.href=URL.createObjectURL(new Blob([drawing()],{type:'image/svg+xml'}))
   link.download=`Apartment-${listedArea}.svg`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 })
-el('dialogBody').addEventListener('click',e=>{if(e.target.id==='measureHelp')el('estimates').click()})
+el('dialogBody').addEventListener('click',e=>{
+  if(e.target.id==='measureHelp')el('estimates').click()
+  if(e.target.id==='enterSizes')measurementForm()
+})
 function edit(open,selection=null){
+  if(open&&measuring)measure(false)
   editing=open;chosen=selection;tab='placed'
   el('stage').classList.toggle('editing',open)
   el('editor').hidden=!open
@@ -232,9 +286,11 @@ function historyStep(redo){
 }
 function check(){
   if(!chosen)return
-  const reason=warning(chosen,items)||childrenOf(chosen,items).map(i=>warning(i,items)).find(Boolean)||''
+  const hard=warning(chosen,items)||childrenOf(chosen,items).map(i=>warning(i,items)).find(Boolean)
+  const doors=openingWarning(chosen,items),reason=hard||doors
   if(el('collision'))el('collision').textContent=reason
   viewer.markWarning(!!reason)
+  viewer.zone(frontZone(chosen),!!doors)
 }
 function setMoving(on){
   moving=on
@@ -379,6 +435,66 @@ function listButton(i){
   if(!i.stored)return `<button class="piece" data-num="${n}">${picture(i.type)}${description(i)}${icon('chevron-right')}</button>`
   return `<div class="piece">${picture(i.type)}${description(i)}<button class="primary" data-place="${n}">Place</button><button class="icon danger" title="Delete ${catalog[i.type].name}" data-delete="${n}">${icon('trash-2')}</button></div>`
 }
+// The open layout autosaves. The others wait under their own names.
+function openLayout(next){
+  inventory.name=next.name;items=next.items
+  past.length=future.length=0;current=JSON.stringify(items);chosen=null
+  persist();panel()
+}
+function freeName(name){
+  const taken=[inventory,...inventory.others].map(l=>l.name)
+  let result=name
+  for(let n=2;taken.includes(result);n++)result=name.slice(0,36)+' '+n
+  return result
+}
+function askName(title,value,done){
+  dialog(title,'<form method="dialog"><p><input aria-label="Layout name" id="newLayout" required maxlength="40"></p><button class="primary">Save</button></form>')
+  el('newLayout').value=value;el('newLayout').select()
+  el('newLayout').form.onsubmit=()=>done(layoutName(el('newLayout').value,value))
+}
+function layoutControls(){
+  const list=[{name:inventory.name,value:''},...inventory.others.map(({name},n)=>({name,value:n}))]
+    .sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+  el('layout').replaceChildren(...list.map(({name,value})=>new Option(name,value,value==='',value==='')))
+  const keep=()=>({name:inventory.name,items})
+  el('layout').onchange=e=>{
+    const n=Number(e.target.value),next=inventory.others[n]
+    inventory.others.splice(n,1,keep())
+    openLayout(next);message(next.name+' opened')
+  }
+  el('layoutAdd').onclick=()=>{
+    if(inventory.others.length>=layoutLimit-1)return message('You can keep up to '+layoutLimit+' layouts')
+    askName('Save as a new layout',freeName('Layout '+(inventory.others.length+2)),name=>{
+      name=freeName(name)
+      inventory.others.push({name:inventory.name,items:structuredClone(items)})
+      inventory.name=name;persist();panel();message('You are now editing '+name)
+    })
+  }
+  el('layoutRename').onclick=()=>askName('Rename layout',inventory.name,name=>{
+    if(name===inventory.name)return
+    inventory.name=freeName(name);persist();panel()
+  })
+  el('layoutDelete').onclick=()=>{
+    dialog('Delete this layout?','<p></p><button class="primary" id="confirm">Delete layout</button>')
+    el('dialogBody').querySelector('p').textContent=`“${inventory.name}” and its furniture will be removed. The other layouts stay. This cannot be undone.`
+    el('confirm').onclick=()=>{el('dialog').close();openLayout(inventory.others.shift())}
+  }
+}
+function importLayouts(data){
+  const saved=openSnapshot(data,catalog)
+  if(inventory.others.length+1+saved.others.length>=layoutLimit)return message('Delete a layout first. You can keep up to '+layoutLimit)
+  inventory.others.push({name:inventory.name,items})
+  const name=freeName(saved.name)
+  for(const l of saved.others)inventory.others.push({name:freeName(l.name),items:l.items})
+  tab='placed';openLayout({name,items:saved.items})
+  message('Imported as '+name+'. Your previous layout is still in the list')
+  if(saved.survey.changedAt<=survey.changedAt||sameSurvey(saved.survey,survey))return
+  dialog('Use the measurements from this file?','<p>The file contains newer room measurements than this browser. All layouts will adjust to them.</p><button class="primary" id="confirm">Use these measurements</button>')
+  el('confirm').onclick=async()=>{
+    await inventory.save(items)
+    if(storeSurvey(saved.survey))location.reload()
+  }
+}
 function listPanel(a){
   const active=placed(items),stored=items.filter(i=>i.stored)
   const tabs=[['placed','Placed '+active.length],['stored','Stored '+stored.length],['catalog','Catalog']]
@@ -410,19 +526,19 @@ function listPanel(a){
   if(el('destination'))el('destination').onchange=e=>targetRoom=e.target.value
   for(const node of all('[data-tab]'))node.onclick=()=>changeTab(node.dataset.tab)
   el('restore').onclick=()=>{
-    dialog('Restore original layout?','<p>This replaces your edits and stored pieces with the desk and the kitchen and bathroom fixtures.</p><button class="primary" id="confirm">Restore layout</button>')
+    dialog('Restore original layout?','<p>This replaces the edits and stored pieces in this layout with the desk and the kitchen and bathroom fixtures. Your other layouts stay.</p><button class="primary" id="confirm">Restore layout</button>')
     el('confirm').onclick=()=>{items=initialLayout();save();changeTab('placed');el('dialog').close()}
   }
   el('export').onclick=()=>{
     const link=document.createElement('a')
-    link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(items),null,2)],{type:'application/json'}))
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(items,inventory),null,2)],{type:'application/json'}))
     link.download='forma-inventory.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
   }
   el('import').onclick=()=>{
     const file=document.createElement('input')
     file.type='file';file.accept='.json'
     file.onchange=async()=>{
-      try{items=loadLayout(JSON.parse(await file.files[0].text()),catalog);save();changeTab('placed');message('Layout and inventory imported')}
+      try{importLayouts(JSON.parse(await file.files[0].text()))}
       catch{message('Choose a valid Forma layout file')}
     }
     file.click()
@@ -618,6 +734,7 @@ function setHeight(y){
 function panel(){
   setMoving(false)
   viewer.furniture(placed(items),chosen)
+  if(!chosen)viewer.zone(null)
   const a=el('editor')
   if(!editing){a.replaceChildren();return}
   a.innerHTML=`<div class="inv-head row">
@@ -626,6 +743,10 @@ function panel(){
     <button class="icon" title="Redo" id="redo" ${future.length?'':'disabled'}>${icon('redo-2')}</button>
     <button class="icon" id="endEdit" title="Close inventory">${icon('x')}</button></div>
     <div id="saveStatus" role="status">${saveStatus}</div>
+    ${chosen?'':`<div class="layouts"><select id="layout" aria-label="Layout"></select>
+      <button class="icon" id="layoutAdd" title="Save as a new layout">${icon('copy-plus')}</button>
+      <button class="icon" id="layoutRename" title="Rename this layout">${icon('pencil')}</button>
+      <button class="icon danger" id="layoutDelete" title="Delete this layout" ${inventory.others.length?'':'disabled'}>${icon('trash-2')}</button></div>`}
     <label class="snap">${icon('grid-2x2')}Snap to grid<select id="snap">
     <option value="0">Off</option><option value="0.05">5 cm</option><option value="0.1">10 cm</option></select></label>`
   if(chosen)itemPanel(a)
@@ -638,6 +759,7 @@ function panel(){
   }
   a.scrollTop=0
   if(chosen)el('back').onclick=()=>pick(null)
+  else layoutControls()
   el('undo').onclick=()=>historyStep(false)
   el('redo').onclick=()=>historyStep(true)
   el('endEdit').onclick=()=>edit(false)

@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {box,cyl,chrome,mesh,mat} from './shapes.js'
-import {roomById,radiators,posts,niche,ceiling} from './apartment.js'
+import {roomById,openings,radiators,posts,niche,ceiling} from './apartment.js'
 import {shelfWood} from './materials.js'
 
 const enamel='#f0ecdc',plastic='#f2eee2',ivory='#e9dfbf',shade='#8b8a83',dark='#35332f'
@@ -61,14 +61,14 @@ function sockets(g){
   rocker(onWall(g,hall,'back',hall.x+.10),0,1.05)
 }
 function hall(g){
-  const r=roomById('hall')
+  const r=roomById('hall'),door=openings.find(o=>o.type==='entry').x
   // Painted service box above the entrance, touching the ceiling.
-  let o=onWall(g,r,'front',r.x+2.43)
+  let o=onWall(g,r,'front',door+.04)
   box(o,0,(2.035+ceiling)/2,.06,.29,ceiling-2.035,.12,'#d8d4c8',.004)
   box(o,0,(2.035+ceiling)/2,.121,.278,ceiling-2.05,.003,'#dedacf')
-  rocker(onWall(g,r,'front',r.x+2.22),0,1.55)
+  rocker(onWall(g,r,'front',door-.17),0,1.55)
   // Entry phone with its curled cord.
-  o=onWall(g,r,'front',r.x+2.01)
+  o=onWall(g,r,'front',door-.38)
   box(o,0,1.53,.018,.085,.215,.036,ivory,.01)
   box(o,-.005,1.53,.05,.048,.205,.03,ivory,.014)
   for(const y of [1.455,1.605])box(o,-.005,y,.052,.052,.05,.042,ivory,.014)

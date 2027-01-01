@@ -16,6 +16,7 @@ globalThis.document={createElement:()=>({getContext:()=>ctx})}
 const {catalog,makePiece}=await import('../src/furniture.js')
 const {architecture,floors}=await import('../src/building.js')
 const {blueWall}=await import('../src/materials.js')
+const {merge}=await import('../src/merge.js')
 const close=(a,b)=>assert.ok(Math.abs(a-b)<.00001,a+' differs from '+b)
 
 test('One 420 lm ceiling light per room, with inverse-square decay and full walls casting shadows',()=>{
@@ -266,4 +267,44 @@ test('Catalog and saved wall placements round-trip',()=>{
   assert.equal(restored.find(i=>i.type==='mirror').y,1.44)
   mirror.wall='invalid'
   assert.throws(()=>validate(data,catalog))
+})
+test('Merging keeps every triangle in place and leaves the doors movable',()=>{
+  const measure=root=>{
+    root.updateMatrixWorld(true)
+    let triangles=0,meshes=0,area=0
+    const [a,b,c]=[0,0,0].map(()=>new T.Vector3())
+    root.traverse(o=>{
+      if(!o.isMesh||o.isInstancedMesh)return
+      const {position}=o.geometry.attributes,index=o.geometry.index,n=index?.count??position.count
+      meshes++;triangles+=n/3
+      for(let i=0;i<n;i+=3){
+        ;[a,b,c].forEach((v,k)=>v.fromBufferAttribute(position,index?index.getX(i+k):i+k).applyMatrix4(o.matrixWorld))
+        area+=b.sub(a).cross(c.sub(a)).length()/2
+      }
+    })
+    return {triangles,meshes,area,box:new T.Box3().setFromObject(root,true)}
+  }
+  const kitchen=type=>makePiece(new T.Group(),{...item(type,2,1,90),w:sizes[type][0]*.9})
+  for(const build of [()=>architecture(true),()=>architecture(false),floors,()=>kitchen('sink'),()=>kitchen('hood'),()=>kitchen('washer')]){
+    const plain=measure(build()),root=merge(build()),merged=measure(root)
+    assert.equal(merged.triangles,plain.triangles)
+    assert.ok(Math.abs(merged.area/plain.area-1)<1e-4)
+    assert.ok(merged.box.min.distanceTo(plain.box.min)<1e-5&&merged.box.max.distanceTo(plain.box.max)<1e-5)
+    assert.ok(merged.meshes<plain.meshes)
+    if(plain.meshes>300)assert.ok(merged.meshes<plain.meshes/4)
+  }
+  const full=merge(architecture(true)),leaves=[]
+  full.traverse(o=>{if(o.userData.door)leaves.push(o)})
+  assert.equal(leaves.length,4)
+  // Front faces still point outward on a mirrored part, such as the hood's cheeks.
+  const hood=merge(makePiece(new T.Group(),item('hood',0,0))),n=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3()
+  hood.traverse(o=>{
+    if(!o.isMesh)return
+    const {position,normal}=o.geometry.attributes,index=o.geometry.index
+    for(let i=0;i<index.count;i+=3){
+      const [p,q,r]=[0,1,2].map(k=>new T.Vector3().fromBufferAttribute(position,index.getX(i+k)))
+      n.crossVectors(u.subVectors(q,p),v.subVectors(r,p))
+      if(n.length()>1e-9)assert.ok(n.dot(v.fromBufferAttribute(normal,index.getX(i)))>0)
+    }
+  })
 })

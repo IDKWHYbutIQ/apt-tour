@@ -194,3 +194,27 @@ button:disabled{opacity:.3;cursor:default;background:none}
   .selected-piece .thumb{width:48px;height:48px}
   .inv-head{padding:7px 0}
 }
+/* Measuring and loading */
+#ruler{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#ruler line{stroke:var(--green);stroke-width:2.5;stroke-linecap:round}
+#ruler .halo{stroke:#ffffffd9;stroke-width:6}
+#ruler circle{fill:#fff;stroke:var(--green);stroke-width:2.5}
+#rulerLabel{position:absolute;transform:translate(-50%,-50%);background:var(--green);color:#fff;border-radius:9px;padding:5px 10px;font-size:14px;font-weight:780;text-align:center;pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:0 2px 6px #302b2233}
+#rulerLabel small{display:block;font-size:11px;font-weight:600;opacity:.88}
+canvas.measuring{cursor:crosshair}
+canvas.door{cursor:pointer}
+[data-measure][aria-pressed=true]{background:#e5f1eb;color:var(--green)}
+#loading{position:absolute;inset:0;display:grid;place-content:center;background:#f1f1ed;color:var(--muted);font-size:15px;font-weight:650;z-index:3;text-align:center;padding:20px}
+#loading.done{opacity:0;pointer-events:none;transition:opacity .25s}
+/* Layouts and on-site measurements */
+.layouts{display:flex;align-items:center;gap:2px;margin:0 0 9px}
+.layouts select{flex:1;padding:7px 8px;font-size:13px;font-weight:700;margin-right:3px;text-overflow:ellipsis}
+.layouts .icon{width:31px;height:33px}
+.layouts .lucide{width:17px}
+.choices{justify-content:flex-start;margin-top:14px;flex-wrap:wrap}
+#sizes h3{font-size:13px;margin:16px 0 4px}
+#sizes label{display:grid;grid-template-columns:1fr 92px 46px;align-items:center;gap:9px;font-size:13px;padding:4px 0}
+#sizes input{text-align:right;font-variant-numeric:tabular-nums;padding:7px 9px}
+#sizes input::placeholder{color:#9aa39d}
+#sizes small{color:var(--muted)}
+#sizesError:not(:empty){font-size:12.5px;background:#fff2e4;padding:9px;margin-top:10px;border-radius:8px}

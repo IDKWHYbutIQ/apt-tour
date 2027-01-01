@@ -14,6 +14,10 @@ function handle(g,x,side,entry){
   cyl(g,x,1.05,z+side*.02,.009,.045,metal).rotation.x=Math.PI/2
   box(g,x-.052,1.05,z+side*.042,.12,.019,.016,metal,.007)
 }
+export function turnLeaf(group,o){
+  const {dx,dz}=leaf(o)
+  group.rotation.y=Math.atan2(-dz,dx)
+}
 // Leaves are built along +X from the hinge, then turned to the filmed angle.
 export function door(g,o,walk,height){
   const top=walk?doorTop:Math.min(doorTop,height)
@@ -33,9 +37,10 @@ export function door(g,o,walk,height){
   }
   // Brass strip between the two floors.
   if(!entry)box(unit,0,.003,0,run,.007,.036,brass,.002)
-  const {x,z,dx,dz,length}=leaf(o)
+  const {x,z,length}=leaf(o)
   const p=new T.Group()
-  p.position.set(x,0,z);p.rotation.y=Math.atan2(-dz,dx)
+  p.position.set(x,0,z);turnLeaf(p,o)
+  if(!entry)p.userData={live:true,door:o}
   g.add(p)
   const w=length-.004,mid=w/2,h=top-.012
   if(o.glass){

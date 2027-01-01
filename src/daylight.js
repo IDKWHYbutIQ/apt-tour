@@ -105,10 +105,12 @@ function doorSources(hall,fields){
     n[axis]=Math.sign(hall['c'+axis]-o['c'+axis])
     const room=rooms.find(r=>r!==hall&&o.X>=r.x&&o.x<=r.X&&o.Z>=r.z&&o.z<=r.Z)
     const out=n.clone().negate()
+    // About half of a closed glazed leaf is obscured glass.
+    const through=o.open>5?1:o.glass?.4:0
     for(let i=0;i<3;i++)for(let j=0;j<5;j++){
       const p=vec(o.cx,(j+.5)*doorTop/5,o.cz)
       p[o.axis]+=(i-1)*Math.max(o.d,o.w)/3
-      const light=irradiance(p,out,fields.get(room)).multiplyScalar(1/pi)
+      const light=irradiance(p,out,fields.get(room)).multiplyScalar(through/pi)
       sources.push({p,n,area:o[o.axis==='x'?'w':'d']*doorTop/15,light})
     }
   }

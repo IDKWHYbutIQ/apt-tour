@@ -1,20 +1,27 @@
 import * as T from 'three'
 let seed=416
 const rnd=()=> (seed=seed*16807%2147483647)/2147483647
-function canvas(w,h,draw){
+// Per-pixel noise, much cheaper than rnd() for millions of calls.
+let state=90210
+const noise=()=>{
+  state^=state<<13;state^=state>>>17;state^=state<<5
+  return state*2.3283064365386963e-10
+}
+// Textures with per-pixel grain stay in main memory instead of the GPU.
+function canvas(w,h,draw,pixels=false){
   const c=document.createElement('canvas')
   c.width=w;c.height=h
-  draw(c.getContext('2d'),w,h)
+  draw(c.getContext('2d',{willReadFrequently:pixels}),w,h)
   const map=new T.CanvasTexture(c)
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=8
   return map
 }
 function grain(ctx,w,h,strength){
-  const pixels=ctx.getImageData(0,0,w,h)
-  for(let i=0;i<pixels.data.length;i+=4){
-    let n=(rnd()-.5)*strength
-    for(let k=0;k<3;k++)pixels.data[i+k]+=n
+  const pixels=ctx.getImageData(0,0,w,h),data=pixels.data
+  for(let i=0;i<data.length;i+=4){
+    const n=noise()*strength
+    data[i]+=n;data[i+1]+=n;data[i+2]+=n
   }
   ctx.putImageData(pixels,0,0)
 }
@@ -43,7 +50,7 @@ const laminate=canvas(2048,1440,(ctx,w,h)=>{
     ctx.fillStyle=row%3?'rgba(86,54,24,.14)':'rgba(66,38,16,.42)';ctx.fillRect(0,y,w,1.4)
   }
   grain(ctx,w,h,9)
-})
+},true)
 // Square tiles with a joint, n per side. Mottling imitates the glazed stoneware.
 function tiled(n,joint,color,mottle=0){
   return canvas(1024,1024,(c,w)=>{
@@ -62,7 +69,7 @@ function tiled(n,joint,color,mottle=0){
       c.restore()
     }
     grain(c,w,w,8)
-  })
+  },true)
 }
 const stoneware=tiled(4,'#7d7263',()=>'hsl('+(33+rnd()*4)+' 30% '+(73+rnd()*5)+'%)',16)
 // Pale mosaic with dark dots at the corners, 4.5 cm apart.
@@ -80,7 +87,7 @@ const mosaic=canvas(1024,1024,(c,w)=>{
     c.save();c.translate(x,y);c.rotate(Math.PI/4);c.fillRect(-11,-11,22,22);c.restore()
   }
   grain(c,w,w,14)
-})
+},true)
 const floors={kitchen:[stoneware,1,1,.42],bath:[mosaic,.5,.5,.5]}
 export const flooring=r=>{
   const [source,w,d,roughness]=floors[r.id]??[laminate,2.77,1.95,.5]
@@ -101,40 +108,46 @@ export const ao=canvas(256,256,(c,w,h)=>{
   c.filter='blur(19px)';c.fillStyle='#38291d';c.fillRect(39,39,w-78,h-78)
 })
 export const edge=gradient([[0,'#45321d00'],[.45,'#4933180a'],[.8,'#392c1c2a'],[1,'#38271680']])
+// The grain needs about ten sine waves per pixel, so read them from a table.
+const waves=Float32Array.from({length:4096},(_,i)=>Math.sin(i*Math.PI/2048))
+const sine=x=>waves[x*651.8986469&4095]
 // Long, gently warped grain and occasional knots in the direction of each board.
 function timber(base,rows,grooves){
   const map=canvas(1024,1024,(ctx,w,h)=>{
-    const data=ctx.createImageData(w,h),pixels=data.data,span=h/rows
+    const data=ctx.createImageData(w,h),pixels=data.data,span=h/rows,[red,green,blue]=base
     for(let b=0;b<rows;b++){
       const knots=Array.from({length:grooves===true?5:1},()=>[40+rnd()*(w-80),span*(.18+rnd()*.64)])
       const tint=(rnd()-.5)*17,phase=rnd()*45
       for(let x=0;x<w;x++){
-        const bend=4*Math.sin(x*.008+phase)+1.2*Math.sin(x*.029)
+        const bend=4*sine(x*.008+phase)+1.2*sine(x*.029)+.17*sine(x*.14),stretch=grooves?1.35:2.65
+        const close=knots.filter(([a])=>Math.abs(x-a)<100*stretch)
         for(let y=0;y<span;y++){
-          let t=y+bend+.17*Math.sin(x*.14),knot=0
-          for(const [a,c] of knots){
-            const dx=(x-a)/(grooves?1.35:2.65),dy=y-c
-            if(Math.abs(dx)>100||Math.abs(dy)>100)continue
+          let t=y+bend,knot=0
+          for(const [a,c] of close){
+            const dx=(x-a)/stretch,dy=y-c
+            if(Math.abs(dy)>100)continue
             const d=Math.sqrt(dx*dx+dy*dy)
             t+=dy*1.6*Math.exp(-d/14)
             if(d<5)knot-=(grooves?95:48)*(1-d/5)
-            knot+=Math.sin(d*1.93)*11*Math.exp(-d/15)
+            knot+=sine(d*1.93)*11*Math.exp(-d/15)
           }
-          t+=Math.sin(t*.087+x*.005)*2.1
-          const ring=Math.sin(t*.51+Math.sin(t*.23)*2)
-          let tone=tint+ring*4-12*Math.pow((ring+1)*.5,8)+Math.sin(t*1.27)*3+Math.sin(t*2.7)*3+knot+(rnd()-.5)*15
+          t+=sine(t*.087+x*.005)*2.1
+          const ring=sine(t*.51+sine(t*.23)*2)
+          let dark=(ring+1)*.5
+          dark*=dark;dark*=dark;dark*=dark
+          let tone=tint+ring*4-12*dark+sine(t*1.27)*3+sine(t*2.7)*3+knot+noise()*15
           if(grooves){
             if(y<2)tone-=66
             if(y===2)tone+=22
             if(y===span-1)tone-=29
           }
           const i=4*((y+b*span)*w+x)
-          pixels[i]=base[0]+tone;pixels[i+1]=base[1]+tone*.84;pixels[i+2]=base[2]+tone*.63;pixels[i+3]=255
+          pixels[i]=red+tone;pixels[i+1]=green+tone*.84;pixels[i+2]=blue+tone*.63;pixels[i+3]=255
         }
       }
     }
     ctx.putImageData(data,0,0)
-  })
+  },true)
   map.wrapS=map.wrapT=T.RepeatWrapping
   return map
 }
@@ -198,7 +211,7 @@ function glaze(){
       }
     }
     grain(ctx,w,h,7)
-  })
+  },true)
   const bumpMap=canvas(1024,1024,(ctx,w,h)=>{
     ctx.fillStyle='#191919';ctx.fillRect(0,0,w,h)
     for(let x=0;x<w;x+=128)for(let y=0;y<h;y+=128)

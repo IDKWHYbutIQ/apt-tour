@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {ceiling,rooms,lamps} from './apartment.js'
+import {ceiling,rooms,lamps,doors} from './apartment.js'
 import {daylightGrids} from './daylight.js'
 
 export const bulbLumens=420
@@ -123,13 +123,14 @@ export function createLighting(full,cutaway,eye){
     sun.intensity=sun.visible?(morning?96:84):0
     // Only the room shell contributes to the bake. Furniture receives this light
     // automatically and continues to cast real-time shadows in the direct beam.
-    if(day&&daylight.name!==period){
-      if(!cache.has(period))cache.set(period,daylightGrids(period,{
+    const scene=[period,...doors.map(o=>o.open>5)].join()
+    if(day&&daylight.name!==scene){
+      if(!cache.has(scene))cache.set(scene,daylightGrids(period,{
         direction:direction.normalize(),intensity:sun.intensity,
         color:new T.Vector3(sun.color.r,sun.color.g,sun.color.b)
       }))
-      daylight.clear().add(...cache.get(period))
-      daylight.name=period
+      daylight.clear().add(...cache.get(scene))
+      daylight.name=scene
     }
     // A small residual fill covers higher-order reflections and the lamp bounce.
     bounce.color.set(day?'#e1efff':on?'#fff2dc':'#8baada')

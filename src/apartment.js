@@ -1,22 +1,37 @@
+import {survey,solve} from './survey.js'
+
 // World coordinates in metres. X runs east from the inner face of the west
 // facade, Z runs south from the inner face of the north wall, Y is height.
 // The dimensions come from a video survey (see README, Measurements) that was
 // adjusted together with the floor plan and the advertised 49 m².
 export const listedArea=49
-export const ceiling=2.38
-const west=5.112,two=5.282,width_=9.769      // Zimmer 1 | Zimmer 2 | east facade
-const north=3.18,mid=3.335                   // bedrooms | hall side of that wall
-const kitchenX=3.75,hallX=3.89,hallEnd=7.283,bathX=7.438
-const kitchenZ=6.12,hallZ=4.738
+export const size=solve(survey.measured)
+export const measuredOnSite=Object.keys(survey.measured).length>0
+export const ceiling=size.ceiling
+// Lines along the inner wall faces that the rooms share.
+function axes(v){
+  const two=v.oneX+v.oneTwo,north=v.bedroomZ,mid=north+.155
+  const hallX=v.kitchenX+v.kitchenHall,hallEnd=hallX+v.hallX
+  return {west:v.oneX,two,north,mid,hallX,hallEnd,bathX:hallEnd+v.hallBath,
+    kitchenX:v.kitchenX,kitchenZ:mid+v.kitchenZ,hallZ:mid+v.hallZ,width:two+v.twoX}
+}
+const {west,two,north,mid,hallX,hallEnd,bathX,kitchenX,kitchenZ,hallZ,width:width_}=axes(size)
 export const width=width_,depth=kitchenZ
 const room=(id,name,icon,x,z,X,Z)=>({id,name,icon,x,z,X,Z,w:X-x,d:Z-z,cx:(x+X)/2,cz:(z+Z)/2,area:(X-x)*(Z-z)})
-export const rooms=[
-  room('one','Zimmer 1','bed',0,0,west,north),
-  room('two','Zimmer 2','bed',two,0,width,north),
-  room('kitchen','Küche','cooking-pot',0,mid,kitchenX,kitchenZ),
-  room('bath','Bad','bath',bathX,mid,width,hallZ),
-  room('hall','Flur','door-open',hallX,mid,hallEnd,hallZ)
-]
+function layoutRooms(a){
+  return [
+    room('one','Zimmer 1','bed',0,0,a.west,a.north),
+    room('two','Zimmer 2','bed',a.two,0,a.width,a.north),
+    room('kitchen','Küche','cooking-pot',0,a.mid,a.kitchenX,a.kitchenZ),
+    room('bath','Bad','bath',a.bathX,a.mid,a.width,a.hallZ),
+    room('hall','Flur','door-open',a.hallX,a.mid,a.hallEnd,a.hallZ)
+  ]
+}
+export const rooms=layoutRooms(axes(size))
+// The rooms another survey would give, to carry saved furniture over.
+export const roomsFor=measured=>layoutRooms(axes(solve(measured)))
+const totalArea=rooms.reduce((n,r)=>n+r.area,0)
+export const shownArea=measuredOnSite?totalArea.toFixed(1):String(listedArea)
 export const roomById = id=>rooms.find(r=>r.id===id)
 export const roomAt = (x,z)=>rooms.find(r=>x>=r.x&&x<=r.X&&z>=r.z&&z<=r.Z)
 
@@ -45,7 +60,7 @@ const door=(hinge,closed,swing,open,detail)=>({type:'door',hinge,closed,swing,op
 export const doorTop=2.0
 run('x',-.24,0,-.24,width+.24,'back')
 run('z',-.24,0,0,kitchenZ,'left',[
-  [1.78,2.75,pane(.97,2.04,{shutter:2.19})],
+  [size.windowZ,size.windowZ+size.windowW,pane(size.windowSill,size.windowTop,{shutter:size.windowTop+.15})],
   [mid+.463,mid+1.402,pane(.97,1.99,{shutter:2.19,ledge:.07})]])
 run('z',width,width+.24,0,hallZ,'right',[
   [1.98,2.95,pane(.97,2.04,{shutter:2.19})],
@@ -53,15 +68,16 @@ run('z',width,width+.24,0,hallZ,'right',[
 run('x',kitchenZ,kitchenZ+.19,-.24,hallX,'front')
 run('z',kitchenX,hallX,mid,kitchenZ,'inner',[
   // The leaf stops against the end of the worktop.
-  [3.735,4.515,door([kitchenX,3.735],[0,1],[-1,0],66,{glass:true})]])
-run('x',hallZ,hallZ+.19,hallX,width+.24,'front',[[6.28,7.14,{...door([7.14,hallZ],[-1,0],[0,-1],0),type:'entry'}]])
+  [mid+.4,mid+1.18,door([kitchenX,mid+.4],[0,1],[-1,0],66,{glass:true})]])
+run('x',hallZ,hallZ+.19,hallX,width+.24,'front',[[hallEnd-1.003,hallEnd-.143,{...door([hallEnd-.143,hallZ],[-1,0],[0,-1],0),type:'entry'}]])
 // The bathroom wall is hollowed out beside the washbasin for a narrow shelf.
 export const niche={x:hallEnd+.035,X:bathX,z:mid,Z:mid+.236,w:bathX-hallEnd-.035,d:.236,cx:(hallEnd+.035+bathX)/2,cz:mid+.118}
 run('z',hallEnd,niche.x,mid,niche.Z,'inner')
-run('z',hallEnd,bathX,niche.Z,hallZ,'inner',[[3.976,4.666,door([bathX,4.666],[0,-1],[1,0],84)]])
+run('z',hallEnd,bathX,niche.Z,hallZ,'inner',[[hallZ-.762,hallZ-.072,door([bathX,hallZ-.072],[0,-1],[1,0],84)]])
+const doorOne=Math.min(hallX+.21,west-.86),doorTwo=two+size.doorX
 run('x',north,mid,0,width,'inner',[
-  [4.10,4.90,door([4.90,north],[-1,0],[0,-1],90,{glass:true})],
-  [5.86,6.66,door([5.86,north],[1,0],[0,-1],90)]])
+  [doorOne,doorOne+.8,door([doorOne+.8,north],[-1,0],[0,-1],90,{glass:true})],
+  [doorTwo,doorTwo+size.doorW,door([doorTwo,north],[1,0],[0,-1],90)]])
 run('z',west,two,0,north,'middle')
 export const windowSill=o=>o.sill
 export const windowTop=o=>o.top
@@ -69,9 +85,9 @@ export const windowTop=o=>o.top
 const rect=(x,z,X,Z,detail)=>({x,z,X,Z,w:X-x,d:Z-z,cx:(x+X)/2,cz:(z+Z)/2,...detail})
 // Panel radiators. y is the lower edge, wall the side they hang on.
 export const radiators=[
-  rect(0,1.85,.135,2.67,{type:'radiator',wall:'left',y:.13,h:.655}),
+  rect(0,size.windowZ+.07,.135,size.windowZ+.89,{type:'radiator',wall:'left',y:.13,h:.655}),
   rect(width-.135,2.05,width,2.87,{type:'radiator',wall:'right',y:.13,h:.655}),
-  rect(kitchenX-.13,5.38,kitchenX,6.02,{type:'radiator',wall:'right',y:.12,h:.845,flat:true}),
+  rect(kitchenX-.13,kitchenZ-.74,kitchenX,kitchenZ-.10,{type:'radiator',wall:'right',y:.12,h:.845,flat:true}),
   rect(bathX+.29,hallZ-.10,bathX+1.10,hallZ,{type:'radiator',wall:'front',y:.20,h:.62})
 ]
 // Boxed riser pipes that reach the ceiling.
@@ -79,7 +95,13 @@ export const posts=[
   rect(two,0,two+.094,.094,{type:'post',y:0,h:ceiling}),
   rect(width-.254,hallZ-.21,width,hallZ,{type:'post',y:0,h:ceiling})
 ]
-export const lamps={one:[2.53,1.66],two:[7.62,1.46],kitchen:[1.64,mid+1.244],bath:[bathX+1.15,mid+.685],hall:[hallX+1.58,mid+.78]}
+// Filmed lamp positions as a fraction of each room.
+export const lamps=Object.fromEntries(Object.entries({
+  one:[.495,.522],two:[.521,.459],kitchen:[.437,.447],bath:[.493,.488],hall:[.466,.556]
+}).map(([id,[x,z]])=>{
+  const r=roomById(id)
+  return [id,[r.x+x*r.w,r.z+z*r.d]]
+}))
 
 export function leaf(o){
   const a=o.open*Math.PI/180,c=Math.cos(a),s=Math.sin(a)
@@ -88,13 +110,26 @@ export function leaf(o){
   return {x:o.hinge[0],z:o.hinge[1],dx,dz,length}
 }
 // Short pieces follow an open leaf closely, including the angled kitchen door.
-export const leaves=openings.filter(o=>o.type==='door').flatMap(o=>{
-  const {x,z,dx,dz,length}=leaf(o),step=length/8
+function segments(o,open=o.open){
+  const {x,z,dx,dz,length}=leaf({...o,open}),step=length/8
   return Array.from({length:8},(_,i)=>{
     const [a,b]=[x+dx*i*step,x+dx*(i+1)*step],[c,d]=[z+dz*i*step,z+dz*(i+1)*step]
     return rect(Math.min(a,b),Math.min(c,d),Math.max(a,b),Math.max(c,d),{type:'leaf',y:0,h:doorTop})
   })
-})
+}
+export const doors=openings.filter(o=>o.type==='door')
+// Furniture should stay clear of the filmed, open position.
+export const leaves=doors.flatMap(o=>segments(o))
+let swung=leaves
+// True if somebody standing at x, z is in the way of a door turning to an angle.
+export function inSwing(o,open,x,z,radius=.2){
+  for(let i=0;i<=8;i++)if(segments(o,o.open+(open-o.open)*i/8).some(r=>away(r,x,z)<radius))return true
+  return false
+}
+export function turnDoor(o,open){
+  o.open=open
+  swung=doors.flatMap(d=>segments(d))
+}
 export const inside=(x,z,r)=> x>=r.x&&x<=r.X&&z>=r.z&&z<=r.Z
 export function footprint({x,z,w,d,rotation=0}){
   const a=rotation*Math.PI/180
@@ -103,11 +138,12 @@ export function footprint({x,z,w,d,rotation=0}){
   return {x:x-dx,X:x+dx,z:z-dz,Z:z+dz}
 }
 export const obstacles=[...walls,...openings.filter(o=>o.type!=='door')]
-const solid=[...obstacles,...radiators,...posts,...leaves]
+const solid=[...obstacles,...radiators,...posts]
+const away=(r,x,z)=>Math.hypot(x-Math.max(r.x,Math.min(x,r.X)),z-Math.max(r.z,Math.min(z,r.Z)))
 export function passable(x,z,items=[],radius=.18){
-  const intersects=r=> Math.hypot(x-Math.max(r.x,Math.min(x,r.X)),z-Math.max(r.z,Math.min(z,r.Z)))<radius
+  const intersects=r=>away(r,x,z)<radius
   return (roomAt(x,z)||openings.some(o=>o.type==='door'&&inside(x,z,o))) &&
-    !solid.some(intersects)&&!items.some(i=>(i.y??0)<1.8&&(i.y??0)+i.h>.06&&intersects(footprint(i)))
+    !solid.some(intersects)&&!swung.some(intersects)&&!items.some(i=>(i.y??0)<1.8&&(i.y??0)+i.h>.06&&intersects(footprint(i)))
 }
 export function spawnPoint(room,items){
   const spots=[]

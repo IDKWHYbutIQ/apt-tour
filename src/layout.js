@@ -49,6 +49,14 @@ export const sizes={
   wardrobe:[1.6,2.24,.6],
   sofa:[2.2,.87,.94],
 }
+// Free depth in front that doors, flaps and drawers need to open fully.
+export function opening(i){
+  const half=w=>w>.72?w/2:w
+  const depth={wardrobe:i.w/2,washer:.45,dishwasher:.62,fridge:i.w-.04,cabinet:half(i.w),hutch:half(i.w),
+    endCabinet:.45,sink:i.w/2,hob:.48}[i.type]
+  return depth?{depth,name:{wardrobe:'wardrobe doors',washer:'washing machine door',dishwasher:'dishwasher door',
+    fridge:'fridge doors',endCabinet:'drawers',hob:'oven door'}[i.type]??'cabinet doors'}:null
+}
 export function item(type,x,z,rotation=0,w=sizes[type][0]){
   const [,h,d]=sizes[type]
   const piece={type,x,z,w,h,d,rotation}
@@ -59,15 +67,15 @@ export function item(type,x,z,rotation=0,w=sizes[type][0]){
 }
 // Everything that belongs to the apartment, plus the planned desk in Zimmer 1.
 // Loose things seen in the video (boxes, air purifier, table, chairs) stay out.
-export function initialLayout(){
-  const k=roomById('kitchen'),b=roomById('bath'),h=roomById('hall')
+export function initialLayout(room=roomById){
+  const k=room('kitchen'),b=room('bath'),h=room('hall')
   const mount=(type,wall,x,z,w)=>({...item(type,x,z,{back:0,front:180}[wall],w),wall})
   const top=(type,x,w)=>mount(type,'back',k.x+x,k.z+sizes[type][2]/2,w)
-  const west=(type,z)=>item(type,sizes[type][2]/2,k.z+z,90)
+  const west=(type,z,w)=>item(type,sizes[type][2]/2,k.z+z,90,w)
   const north=(type,x)=>item(type,x,k.z+sizes[type][2]/2)
   return [
     // West run under the window, from the fridge to the open corner.
-    west('fridge',k.d-.30),west('cabinet',k.d-.90),west('dishwasher',k.d-1.50),west('corner',(k.d-1.80)/2),
+    west('fridge',k.d-.30),west('cabinet',k.d-.90),west('dishwasher',k.d-1.50),west('corner',(k.d-1.80)/2,k.d-1.80),
     // North run from the washing machine to the drawers beside the door.
     north('washer',.8675),north('sink',1.665),north('hob',2.465),north('endCabinet',2.995),
     top('upper',.845),top('upper',1.845),top('hood',2.645),top('upper',3.195,.50),
@@ -79,6 +87,6 @@ export function initialLayout(){
     mount('shower','back',b.x+1.55,b.z+.10),
     mount('heater','back',b.x+1.95,b.z+.085),
     mount('coatRack','front',h.x+.57,h.Z-.13),
-    item('jummico',.82,roomById('one').Z-.34,180)
+    item('jummico',.82,room('one').Z-.34,180)
   ]
 }
