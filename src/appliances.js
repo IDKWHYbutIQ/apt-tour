@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {box,cyl,mesh,chrome} from './shapes.js'
-import {worktop,rail} from './materials.js'
+import {darkWorktop} from './materials.js'
 import {roomById} from './apartment.js'
 
 const white='#f4f4f1',dark='#34393b',gap='#74797a'
@@ -23,22 +23,15 @@ function timer(g,x,y,z){
   }
   for(const s of [-1,1])box(g,x-.012,y+s*.004,z+.003,.002,.003,.001,led)
 }
-function housing(g,i,front){
-  const r=roomById('kitchen')
+function housing(g,front){
   box(g,0,.427,-.024,.596,.832,.55,white,.009)
   box(g,0,.032,.221,.576,.06,.044,dark,.005)
   box(g,0,.835,-.018,.60,.030,.564,white,.005)
   box(g,0,.436,.251,.59,.757,.012,gap)
   if(front)box(g,0,.390,.258,.593,.656,.016,white,.004)
-  // Fit a length of countertop only while the unit is under the window.
-  if(Math.abs(i.x-.33)<.012&&i.z>r.z+.90&&i.z<r.Z-.88&&i.rotation%360===90&&
-     Math.abs(i.w-.6)<.002&&Math.abs(i.h-.85)<.002&&Math.abs(i.d-.6)<.002){
-    box(g,0,.88,-.002,.6,.055,.65,worktop,.004)
-    box(g,0,.879,.321,.599,.052,.007,rail,.003)
-  }
 }
-export function washingMachine(g,i){
-  housing(g,i,true)
+export function washingMachine(g){
+  housing(g,true)
   box(g,0,.772,.261,.591,.099,.023,white,.006)
   box(g,-.186,.773,.274,.197,.082,.005,'#969895',.002)
   box(g,-.186,.773,.277,.193,.078,.005,white,.002)
@@ -66,8 +59,14 @@ export function washingMachine(g,i){
   dial(g,.202,.144,.268,.052,.004,'#b4b8b9')
   dial(g,.202,.144,.271,.049,.004,white)
 }
-export function dishwasher(g,i){
-  housing(g,i,false)
+export function dishwasher(piece,i){
+  // The continuous worktop covers it only in its place under the window.
+  const r=roomById('kitchen')
+  const fitted=i.rotation%360===90&&Math.abs(i.x-i.d/2)<.012&&i.z>r.z+.6&&i.z<r.Z-.6
+  const g=new T.Group();piece.add(g)
+  g.scale.set(1,(fitted?.805:.845)/.85,.57/.62)
+  if(fitted)box(piece,0,.826,0,.60,.038,.57,darkWorktop,.004)
+  housing(g,false)
   box(g,0,.396,.267,.594,.652,.05,white,.007)
   box(g,0,.775,.268,.594,.098,.052,'#eaece8',.007)
   box(g,0,.763,.294,.205,.04,.008,dark,.004)

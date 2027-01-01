@@ -1,4 +1,4 @@
-import {rooms, openings, walls, depth, width, listedArea, roomById} from './apartment.js'
+import {rooms,openings,walls,radiators,posts,leaf,depth,width,listedArea} from './apartment.js'
 
 // Project world space into the uploaded plan's original orientation.
 export function drawing(){
@@ -24,7 +24,7 @@ export function drawing(){
   }
   text(60,55,'My apartment',30,700,'start')
   text(830,55,listedArea+' m²',28,700,'end','#146653')
-  text(60,84,'Estimated inside dimensions  /  Based on the supplied floor plan',16,400,'start')
+  text(60,84,'Inside dimensions measured from the walkthrough video and the floor plan',16,400,'start')
   line(60,105,830,105,'#c7d3ce')
   // East is down on the source plan. The north arrow therefore points right.
   text(739,85,'N',15,700,'middle','#146653')
@@ -40,25 +40,30 @@ export function drawing(){
     dimension(r,true,['one','kitchen'].includes(r.id)?140:r.id==='hall'?Y(r.x)+92:1076)
   }
   for(const w of walls)block(w,'#344440')
+  for(const p of posts)block(p,'#8b958f')
+  for(const r of radiators){
+    block(r,'#ffffff')
+    const [l,t,R,b]=[X(r.Z),Y(r.x),X(r.z),Y(r.X)]
+    lines.push(`<rect x="${l}" y="${t}" width="${R-l}" height="${b-t}" fill="none" stroke="#8a9b95" stroke-width="1.2"/>`)
+  }
   for(const o of openings){
     const l=X(o.Z),t=Y(o.x),r=X(o.z),b=Y(o.X)
     if(o.type==='window'){
       block(o,'#d7eaf0')
       for(const f of [.35,.65])line(l,t+f*(b-t),r,t+f*(b-t),'#497b89',1.8)
-    }else{
-      const vertical=o.axis==='x',len=vertical?b-t:r-l
-      const upper=o.x<roomById('two').x,entry=o.type==='entry'
-      const u=vertical?r:upper?r:l,v=upper?t:b
-      const dx=vertical?len:0,dy=vertical?0:(upper?-len:len)
-      const x0=vertical?r:upper?l:r,y0=vertical?(upper?b:t):v
-      const sweep=vertical&&upper?0:1
-      lines.push(`<path d="M${x0} ${y0} A${len} ${len} 0 0 ${sweep} ${u+dx} ${v+dy}" fill="none" stroke="#79988e" stroke-dasharray="4 3"/>`)
-      line(u,v,u+dx,v+dy,'#507a6e',2.2)
-      if(entry)text(l-44,(t+b)/2+5,'Entry →',13,600,'end')
+      continue
     }
+    // The leaf is drawn fully open, the arc shows its whole swing.
+    const {x,z}=leaf(o),size=o.axis==='x'?o.w:o.d,len=size*unit
+    const at=d=>[X(z+d[1]*size),Y(x+d[0]*size)]
+    const [closed,open]=[at(o.closed),at(o.swing)],hinge=[X(z),Y(x)]
+    const turn=(closed[0]-hinge[0])*(open[1]-hinge[1])-(closed[1]-hinge[1])*(open[0]-hinge[0])
+    lines.push(`<path d="M${closed.join(' ')} A${len} ${len} 0 0 ${turn>0?1:0} ${open.join(' ')}" fill="none" stroke="#79988e" stroke-dasharray="4 3"/>`)
+    line(...hinge,...open,'#507a6e',2.2)
+    if(o.type==='entry')text(l-44,(t+b)/2+5,'Entry →',13,600,'end')
   }
   line(60,1117,830,1117,'#c7d3ce')
-  text(60,1151,`The five room outlines were scaled to ${listedArea} m², excluding walls and shared stairs.`,15,400,'start')
-  text(60,1176,'Openings are approximate. Verify critical dimensions before buying furniture.',15,400,'start')
+  text(60,1151,`Room sizes are accurate to about 5–15 cm. They add up to the listed ${listedArea} m² without walls.`,15,400,'start')
+  text(60,1176,'Measure critical dimensions on site before buying furniture.',15,400,'start')
   return `<svg xmlns="http://www.w3.org/2000/svg" width="890" height="1220" viewBox="0 0 890 1220" font-family="Arial, sans-serif"><rect width="100%" height="100%" fill="white"/>${lines.join('\n')}</svg>`
 }

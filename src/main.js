@@ -177,12 +177,12 @@ el('title').onclick=()=>{
     el('title').firstChild.textContent=name;localStorage.setItem('forma.title',name)
   }
 }
-el('estimates').onclick=()=>dialog('Estimated measurements',`
-<p>The five inside floor outlines were scaled proportionally to ${listedArea} m². The hall is included. Walls and the shared staircase are excluded.</p>
+el('estimates').onclick=()=>dialog('Measurements',`
+<p>These sizes come from the walkthrough video. Camera positions were solved from fixed points in 38 frames, with the 15 cm wall tiles, 60 cm appliances and standard door leaves as scale. The result was then balanced with the floor plan and the listed ${listedArea} m². The hall is included. Walls and the shared staircase are excluded.</p>
 <table><tr><th>Room</th><th>Inside dimensions</th><th>Area</th></tr>
 ${rooms.map(r=>`<tr><td>${r.name}</td><td>${size(r)}</td><td>${area(r)}</td></tr>`).join('')}
 <tr><th>Total</th><td></td><th>${listedArea} m²</th></tr></table>
-<p>Photo perspective, wall thickness and rounding affect these estimates. The assumed ceiling height is 2.60 m. Windows, fittings and finishes are illustrative. Verify clearances on site before ordering furniture.</p><button class="outline" id="downloadPlan">Download floor plan</button>`)
+<p>Expect an error of 3–7 cm in the kitchen and bathroom, 5–10 cm in Zimmer 2 and the hall, and up to 15 cm in Zimmer 1. The ceiling is about ${ceiling.toFixed(2)} m high (± 4 cm). The Zimmer 1 window was barely visible in the video, so its size is copied from Zimmer 2. Measure on site before ordering anything that has to fit exactly.</p><button class="outline" id="downloadPlan">Download floor plan</button>`)
 el('help').onclick=()=>dialog('Tour guide',`
 <p><strong>3D View</strong> &nbsp; Drag to orbit. Scroll or pinch to zoom. Right-drag or Shift-drag to pan. Select a room to focus on it.</p>
 <p><strong>Floor Plan</strong> &nbsp; Drag to pan. Use the compass to match the orientation of your blueprint. Turn on Dimensions for approximate inside lengths.</p>
@@ -487,6 +487,8 @@ function itemPanel(a){
         for(const k of ['x','z','rotation']){
           const value=chosen[k];chosen[k]=other[k];other[k]=value
         }
+        // The two differ slightly in depth. Keep both backs against their wall.
+        for(const i of [chosen,other])Object.assign(i,constrain(i,roomAt(i.x,i.z),i.x,i.z))
         save();pick(chosen)
       }
       el('roomChoice').closest('label').after(swap)

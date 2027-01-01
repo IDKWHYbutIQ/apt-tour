@@ -47,7 +47,7 @@ test('Monitor orientation, size, stand extension and surface survive export',()=
   Object.assign(screen,tall)
   const items=[screen,desk]
   assert.ok(attach(screen,desk,items))
-  const data=JSON.parse(JSON.stringify({version:6,items}))
+  const data=JSON.parse(JSON.stringify({version:7,items}))
   const saved=validate(data,{desk:{},monitor:{}})
   assert.equal(saved[0].portrait,true)
   assert.equal(saved[0].inches,34)

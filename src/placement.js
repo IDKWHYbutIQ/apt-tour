@@ -1,4 +1,4 @@
-import {footprint,roomAt,openings,ceiling,windowSill,windowTop} from './apartment.js'
+import {footprint,roomAt,openings,ceiling,windowSill,windowTop,doorTop,leaves,radiators,posts} from './apartment.js'
 import {chairSize} from './layout.js'
 
 export const placed=pieces=>pieces.filter(i=>!i.stored)
@@ -50,19 +50,19 @@ export function adjustChair(i,seat,head,extended){
   return {...next,x,z}
 }
 
-const keepClear=openings.map(o=>{
-  if(o.type==='window'){
-    if(o.cz>3.5)return null
-    return {...o,x:o.x-.13,X:o.X+.13,h:.70}
-  }
-  o={...o,h:2.1}
-  return o.axis==='x'?{...o,z:o.z-.45,Z:o.Z+.45}:{...o,x:o.x-.45,X:o.X+.45}
-}).filter(Boolean)
+const keepClear=[
+  ...openings.filter(o=>o.type!=='window').map(o=>{
+    o={...o,h:1.7} // Shelves and coat racks can hang above the passage.
+    return o.axis==='x'?{...o,z:o.z-.45,Z:o.Z+.45}:{...o,x:o.x-.45,X:o.X+.45}
+  }),
+  ...leaves,...radiators,...posts
+]
+const conflict={radiator:'Check the radiator clearance.',post:'This overlaps a boxed pipe.',leaf:'An open door reaches this spot.'}
 
 function coversOpening(i,b){
   return openings.some(o=>{
     const sill=o.type==='window'?windowSill(o):0
-    return i.y<(o.type==='window'?windowTop:2.1)&&i.y+i.h>sill&&
+    return i.y<(o.type==='window'?windowTop(o):doorTop)&&i.y+i.h>sill&&
       overlaps(b,{x:o.x-.03,X:o.X+.03,z:o.z-.03,Z:o.Z+.03})
   })
 }
@@ -72,7 +72,7 @@ export function warning(piece,others){
   if(others.some(i=>i!==piece&&!i.stored&&sameHeight(piece,i)&&overlaps(b,footprint(i))))return 'This overlaps another piece.'
   if(piece.wall&&coversOpening(piece,b))return 'This covers a door or window.'
   const obstacle=keepClear.find(a=>sameHeight(piece,a)&&overlaps(a,b))
-  if(obstacle)return obstacle.type==='window'?'Check the radiator clearance.':'This may block a doorway.'
+  if(obstacle)return conflict[obstacle.type]??'This may block a doorway.'
   return ''
 }
 

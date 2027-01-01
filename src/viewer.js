@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {footprint,rooms,roomAt,roomById,walls,openings,passable,spawnPoint,scale} from './apartment.js'
+import {footprint,rooms,roomAt,roomById,walls,openings,passable,spawnPoint} from './apartment.js'
 import {createLighting} from './lighting.js'
 import {surface} from './surfaces.js'
 import {architecture,grounding,floors} from './building.js'
@@ -53,7 +53,7 @@ function grid(step){
   const points=[]
   if(step)for(const r of rooms){
     for(let n=Math.ceil(r.x/step);n*step<=r.X;n++)points.push(n*step,.012,r.z,n*step,.012,r.Z)
-    for(let n=Math.ceil(r.z/step);n*step<=r.Z;n++)points.push(r.x,.012,n*step,r.X,.012,n*step,r.Z)
+    for(let n=Math.ceil(r.z/step);n*step<=r.Z;n++)points.push(r.x,.012,n*step,r.X,.012,n*step)
   }
   guides.geometry=new T.BufferGeometry()
   guides.geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
@@ -136,15 +136,15 @@ function rotate(a){
 }
 function jump(id){
   const r=roomById(id||'hall')
-  // Keep the walk viewpoints anchored to the floor plan.
-  const preferred={
-    hall:[326,237],one:[110,51],two:[308,118],kitchen:[158,309],bath:[378,237]
-  }[r.id].map(v=>v*scale)
-  const spawn=preferred&&passable(...preferred,activeItems(),.21)?{x:preferred[0],z:preferred[1]}:spawnPoint(r,activeItems())
+  // Start where the walkthrough video was filmed, just inside each door.
+  const [x,z,turn,tilt]={
+    hall:[6.72,4.16,1.36,-.16],one:[4.32,2.42,1.30,-.24],two:[6.42,2.35,-1.22,-.20],
+    kitchen:[3.28,4.98,1.37,-.17],bath:[7.80,4.04,-1.45,-.34]
+  }[r.id]
+  const spawn=passable(x,z,activeItems(),.19)?{x,z}:spawnPoint(r,activeItems())
   if(!spawn){viewer.message('No free space in this room');return false}
   eye.position.set(spawn.x,1.58,spawn.z)
-  heading=({hall:1.10,one:2.55,two:-1.35,bath:-.824,kitchen:.54})[r.id]
-  pitch=r.id==='one'?-.405:r.id==='bath'?-.29:r.id==='kitchen'?-.10:-.18;teleport=null
+  heading=turn;pitch=tilt;teleport=null
   invalidate();return true
 }
 function update(dt){
@@ -304,7 +304,7 @@ function thumbnail(type){
   return thumbnails.get(type)
 }
 const models=new Map()
-// The washer and dishwasher gain a worktop in their original window bays.
+// The dishwasher gains a worktop in its original bay under the window.
 const modelKey=it=>[it.w,it.h,it.d,it.gap,it.seat,!!it.onSurface,...(catalog[it.type].fitted?[it.x,it.z,it.rotation]:[])].join()
 function position(it,obj,selected){
   obj.position.set(it.x,it.y??0,it.z)

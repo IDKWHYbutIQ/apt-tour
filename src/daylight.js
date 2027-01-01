@@ -1,20 +1,20 @@
 import * as T from 'three'
 import {LightProbeGridWebGL} from 'three/addons/lighting/LightProbeGridWebGL.js'
-import {rooms,openings,ceiling,windowSill,windowTop} from './apartment.js'
+import {rooms,openings,ceiling,windowSill,windowTop,doorTop} from './apartment.js'
 
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
 const pi=Math.PI
-const plaster=vec(.76,.73,.68),oak=vec(.50,.32,.18),tile=vec(.55,.53,.49),pine=vec(.53,.36,.21)
+const plaster=vec(.76,.73,.68),laminate=vec(.50,.36,.21),tile=vec(.52,.48,.41),mosaic=vec(.42,.43,.43),pine=vec(.34,.19,.09)
 
 // Sample the actual glazed area. The glass is recessed into the wall and the
 // bathroom has a higher sill. The bright upper sky and muted lower view differ.
 function windowSources(o,period){
-  const lights=[],sill=windowSill(o)+.08,height=windowTop-.08-sill
+  const lights=[],sill=windowSill(o)+.11,height=windowTop(o)-.11-sill
   const side=o.side==='left'?1:-1
   const facing=period===(side===1?'afternoon':'morning')
   const overcast=period==='overcast'
   const color=overcast?vec(.84,.92,1):facing?vec(.89,.94,1):vec(.69,.83,1)
-  const width=o.d-.12,area=width*height/(6*8)*.89
+  const width=o.d-.21,area=width*height/(6*8)*.89
   for(let j=0;j<8;j++)for(let k=0;k<6;k++){
     const f=(j+.5)/8
     const p=vec(o.cx,sill+f*height,o.cz+width*((k+.5)/6-.5))
@@ -29,7 +29,7 @@ function windowSources(o,period){
 function shell(r){
   const panels=[]
   const openingsHere=openings.filter(o=>o.type!=='entry'&&o.X>=r.x&&o.x<=r.X&&o.Z>=r.z&&o.z<=r.Z)
-  const floor=['kitchen','bath'].includes(r.id)?tile:oak
+  const floor={kitchen:tile,bath:mosaic}[r.id]??laminate
   const min=vec(r.x,0,r.z),max=vec(r.X,ceiling,r.Z)
   for(const [axis,u,v] of [['x','z','y'],['y','x','z'],['z','x','y']]){
     const nu=Math.ceil((max[u]-min[u])/.47),nv=Math.ceil((max[v]-min[v])/.47)
@@ -37,13 +37,13 @@ function shell(r){
     for(const sign of [-1,1]){
       const n=vec(0,0,0)
       n[axis]=sign
-      const albedo=axis==='y'?(sign>0?floor:pine):plaster
+      const albedo=axis==='y'?(sign>0?floor:r.id==='bath'?plaster:pine):plaster
       for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){
         const p=min.clone()
         p[axis]=sign>0?min[axis]:max[axis]
         p[u]+=(i+.5)*du;p[v]+=(j+.5)*dv
         if(axis!=='y'&&openingsHere.some(o=>p.x>=o.x&&p.x<=o.X&&p.z>=o.z&&p.z<=o.Z&&
-          (o.type==='window'?p.y>windowSill(o)&&p.y<windowTop:p.y<2.1)))continue
+          (o.type==='window'?p.y>windowSill(o)&&p.y<windowTop(o):p.y<doorTop)))continue
         panels.push({p,n,area:du*dv,albedo,light:vec(0,0,0)})
       }
     }
@@ -77,7 +77,7 @@ function sunAt(p,n,o,sun){
   for(const x of [o.x,o.X]){
     const t=(x-p.x)/sun.direction.x
     const y=p.y+t*sun.direction.y,z=p.z+t*sun.direction.z
-    if(t<0||y<windowSill(o)+.08||y>windowTop-.08||z<o.z+.06||z>o.Z-.06)return 0
+    if(t<0||y<windowSill(o)+.11||y>windowTop(o)-.11||z<o.z+.1||z>o.Z-.1)return 0
   }
   return cos*sun.intensity*.86
 }
@@ -106,10 +106,10 @@ function doorSources(hall,fields){
     const room=rooms.find(r=>r!==hall&&o.X>=r.x&&o.x<=r.X&&o.Z>=r.z&&o.z<=r.Z)
     const out=n.clone().negate()
     for(let i=0;i<3;i++)for(let j=0;j<5;j++){
-      const p=vec(o.cx,(j+.5)*.42,o.cz)
+      const p=vec(o.cx,(j+.5)*doorTop/5,o.cz)
       p[o.axis]+=(i-1)*Math.max(o.d,o.w)/3
       const light=irradiance(p,out,fields.get(room)).multiplyScalar(1/pi)
-      sources.push({p,n,area:o[o.axis==='x'?'w':'d']*2.1/15,light})
+      sources.push({p,n,area:o[o.axis==='x'?'w':'d']*doorTop/15,light})
     }
   }
   return sources

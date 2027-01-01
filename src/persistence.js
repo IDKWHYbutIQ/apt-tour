@@ -1,23 +1,21 @@
 import {listedArea} from './apartment.js'
 import {initialLayout} from './layout.js'
-import {loadLayout} from './inventory.js'
+import {loadLayout,layoutVersion} from './inventory.js'
 
-const key='forma.inventory.v6'
-const previous=['forma.54.inventory.v6','forma.54.inventory.v5','forma.54.inventory.v4',
+// Layouts from before the video survey stay under their old key as a backup.
+const key='forma.inventory.v7'
+const previous=['forma.inventory.v6','forma.54.inventory.v6','forma.54.inventory.v5','forma.54.inventory.v4',
   'forma.54.layout.v3','forma.54.layout.v2','forma.54.layout.v1']
-export const snapshot=items=>({version:6,listedArea,items})
+export const snapshot=items=>({version:layoutVersion,listedArea,items})
 
 function readBrowser(storage,catalog){
   for(const name of [key,...previous]){
     const raw=storage.getItem(name)
     if(!raw)continue
     const data=JSON.parse(raw)
-    let items=loadLayout(data,catalog)
-    if(name.includes('.layout.')){
-      // The earliest versions only retain their loose furniture.
-      const loose=i=>!i.wall&&!['hob','sink','fridge','cabinet','hutch','endCabinet','tub','toilet','basin','washer','dishwasher'].includes(i.type)
-      items=initialLayout().filter(i=>!loose(i)||name.endsWith('v1')).concat(items.filter(loose))
-    }
+    const items=loadLayout(data,catalog)
+    // The first version had no movable desk yet.
+    if(name.endsWith('layout.v1'))items.push(initialLayout().find(i=>i.type==='jummico'))
     return {items,savedAt:data.savedAt??0}
   }
 }

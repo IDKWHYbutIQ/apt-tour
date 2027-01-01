@@ -1,7 +1,7 @@
-import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
+import {copyFileSync,mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {listedArea} from '../src/apartment.js'
-import {validate} from '../src/inventory.js'
+import {validate,layoutVersion} from '../src/inventory.js'
 import {sizes} from '../src/layout.js'
 
 // Only the local development app can write this one project file.
@@ -33,12 +33,14 @@ export function layoutServer(root){
       let layout
       try{
         const data=JSON.parse(raw)
-        if(data.version!==6||data.listedArea!==listedArea||!Number.isSafeInteger(data.savedAt))return finish(400)
-        layout={version:6,listedArea,savedAt:data.savedAt,items:validate(data,sizes)}
+        if(data.version!==layoutVersion||data.listedArea!==listedArea||!Number.isSafeInteger(data.savedAt))return finish(400)
+        layout={version:layoutVersion,listedArea,savedAt:data.savedAt,items:validate(data,sizes)}
       }catch{return finish(400)}
       // Rapid edits can arrive out of order. Never replace a newer snapshot.
-      if(read()?.savedAt>layout.savedAt)return finish(409)
+      const current=read()
+      if(current?.savedAt>layout.savedAt)return finish(409)
       mkdirSync(dir,{recursive:true})
+      if(current&&current.version!==layoutVersion)copyFileSync(file,join(dir,`layout.v${current.version}.json`))
       writeFileSync(file+'.tmp',JSON.stringify(layout,null,2))
       renameSync(file+'.tmp',file)
       finish(204)

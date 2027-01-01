@@ -2,15 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createLighting} from '../src/lighting.js'
-import {rooms,openings,roomById,ceiling} from '../src/apartment.js'
+import {rooms,openings,niche,lamps,roomById,ceiling} from '../src/apartment.js'
 import {item,sizes,initialLayout,monitorSize} from '../src/layout.js'
-import {validate} from '../src/inventory.js'
+import {validate,loadLayout} from '../src/inventory.js'
 import {adjustChair} from '../src/placement.js'
 
 // Build the real Three.js meshes without a GPU. Only texture painting is stubbed.
 const noop=()=>{}
 const pixels=()=>({data:new Uint8ClampedArray(0)})
-const ctx=new Proxy({createLinearGradient:()=>({addColorStop:noop}),createImageData:pixels,getImageData:pixels},
+const ctx=new Proxy({createLinearGradient:()=>({addColorStop:noop}),createRadialGradient:()=>({addColorStop:noop}),createImageData:pixels,getImageData:pixels},
   {get:(target,key)=>target[key]??noop})
 globalThis.document={createElement:()=>({getContext:()=>ctx})}
 const {catalog,makePiece}=await import('../src/furniture.js')
@@ -32,9 +32,10 @@ test('One 420 lm ceiling light per room, with inverse-square decay and full wall
     assert.equal(light.decay,2)
     assert.equal(light.distance,0)
     assert.ok(light.visible&&light.castShadow)
-    close(light.position.x,room.cx)
-    close(light.position.z,room.cz)
-    assert.ok(light.position.y<ceiling&&light.position.y>ceiling-.12)
+    // Lamps hang where they were filmed. The kitchen has a pendant.
+    assert.deepEqual([light.position.x,light.position.z],lamps[room.id])
+    assert.ok(Math.abs(light.position.x-room.cx)<.35&&Math.abs(light.position.z-room.cz)<.35)
+    assert.ok(light.position.y<ceiling&&light.position.y>ceiling-(room.id==='kitchen'?.40:.14))
     assert.ok(light.shadow.camera.layers.test(full.layers))
   }
   assert.ok(!new T.OrthographicCamera().layers.test(full.layers))
@@ -119,19 +120,23 @@ test('Daylight and glazing follow the sun, reuse cached grids and stay out of pl
   assert.ok(daylight.visible)
   assert.equal(daylight.getObjectByName('two'),morning)
 })
-test('Window views share two outdoor layers, track the sun and stay out of the plan and shadow maps',()=>{
+test('Window views share two outdoor layers per facade, track the sun and stay out of the plan and shadow maps',()=>{
   const full=architecture(true),cutaway=architecture(false)
   const {apply,sun}=createLighting(full,cutaway,new T.PerspectiveCamera())
   const panes=[...full.children,...cutaway.children].filter(c=>c.userData.glass)
   const windows=openings.filter(o=>o.type==='window')
   assert.equal(panes.length,windows.length*2)
-  const {street,garden}=panes[0].material.uniforms
-  assert.ok(street.value.isCanvasTexture&&garden.value.isCanvasTexture)
-  assert.notEqual(street.value,garden.value)
+  const views={}
+  for(const pane of panes)views[pane.userData.glass]??=pane.material.uniforms
+  assert.notEqual(views.left.street.value,views.right.street.value)
+  for(const {street,garden} of Object.values(views)){
+    assert.ok(street.value.isCanvasTexture&&garden.value.isCanvasTexture)
+    assert.notEqual(street.value,garden.value)
+  }
   for(const [mode,period] of [['walk','morning'],['model','afternoon'],['walk','overcast'],['model','evening'],['plan','morning']]){
     apply(mode,period,false)
     for(const pane of panes){
-      const u=pane.material.uniforms
+      const u=pane.material.uniforms,{street,garden}=views[pane.userData.glass]
       assert.equal(pane.castShadow,false)
       assert.equal(u.street.value,street.value)
       assert.equal(u.garden.value,garden.value)
@@ -184,7 +189,7 @@ test('Chair footrest travels 42 cm without shifting the seat, including after re
     const i=item('obn61',2,1.5,rotation)
     const [seat,pad]=positions(i)
     Object.assign(i,adjustChair(i,50,4,true))
-    const [saved]=validate({version:6,items:[i]},catalog)
+    const [saved]=validate({version:7,items:[i]},catalog)
     assert.equal(saved.extended,true)
     close(saved.d,1.0225)
     const [after,out]=positions(saved)
@@ -208,9 +213,10 @@ test('Portrait monitor stands on its surface with the screen at the selected hei
 })
 test('The mattress sits on the slats and old layouts gain it exactly once',()=>{
   const frame={...item('yicensen',2,1.4,90),h:.36}
-  const [bed]=validate({version:5,items:[frame]},catalog)
-  assert.deepEqual(bed,{...frame,h:.56,stored:false})
-  assert.deepEqual(validate({version:6,items:[bed]},catalog),[bed])
+  const [bed]=loadLayout({version:5,items:[frame]},catalog).filter(i=>i.type==='yicensen')
+  close(bed.h,.56)
+  assert.deepEqual(validate({version:7,items:[bed]},catalog),[bed])
+  close(loadLayout({version:6,listedArea:49,items:[bed]},catalog).find(i=>i.type==='yicensen').h,.56)
   const group=makePiece(new T.Group(),bed)
   const mattress=group.getObjectByName('Mattress')
   group.updateMatrixWorld()
@@ -220,39 +226,44 @@ test('The mattress sits on the slats and old layouts gain it exactly once',()=>{
   mattress.removeFromParent()
   close(new T.Box3().setFromObject(group,true).max.y,bounds.min.y)
 })
-test('Full and cutaway bathroom tile only the two tub sides above the rim',()=>{
-  const r=roomById('bath')
-  for(const walk of [false,true]){
-    const tiles=architecture(walk).children.filter(o=>o.material===blueWall)
-    assert.equal(tiles.length,3)
-    const bounds=new T.Box3()
-    for(const tile of tiles)bounds.expandByObject(tile)
-    close(bounds.min.y,sizes.tub[1])
-    close(bounds.max.y,(ceiling+sizes.tub[1])/2)
-    close(new T.Box3().setFromObject(tiles[0]).max.y,walk?1.60:.89)
-    close(new T.Box3().setFromObject(tiles[2]).max.y,1.19)
-    close(bounds.min.x,r.X-sizes.tub[0])
-    close(bounds.max.z,r.z+sizes.tub[2])
-  }
+test('Blue tiles cover the filmed bathroom walls up to their measured heights',()=>{
+  const r=roomById('bath'),window=openings.find(o=>o.frosted)
+  const fields=walk=>architecture(walk).children.filter(o=>o.material===blueWall).map(o=>new T.Box3().setFromObject(o))
+  const tops=fields(true).map(b=>b.max.y).sort((a,b)=>a-b)
+  assert.deepEqual(tops.map(y=>y.toFixed(2)),['1.25','1.43','1.43','1.54'])
+  assert.ok(Math.max(...fields(false).map(b=>b.max.y))<=window.sill+1e-6)
+  const all=fields(true).reduce((a,b)=>a.union(b),new T.Box3())
+  close(all.min.y,0)
+  close(all.min.x,niche.x)
+  assert.ok(all.max.x<r.X&&all.max.z<r.Z&&all.min.z>r.z)
   const floor=floors().children.find(o=>o.userData.room===r)
   assert.notEqual(floor.material,blueWall)
-  assert.equal(floor.material.roughness,.72)
 })
-test('Catalog, saved wall placements and legacy floor layouts round-trip',()=>{
+test('Fittings stay inside their catalog size so they cannot poke through walls',()=>{
+  for(const i of initialLayout().filter(i=>i.type!=='jummico')){
+    if(i.type==='shower')continue // Its hose and hand shower lie in the tub.
+    const group=makePiece(new T.Group(),{...i,x:0,z:0,rotation:0})
+    for(const o of [...group.children])if(o.material?.isMeshBasicMaterial)o.removeFromParent()
+    const b=new T.Box3().setFromObject(group,true),y=i.y??0
+    assert.ok(b.min.x>=-i.w/2-.012&&b.max.x<=i.w/2+.012,i.type+' width '+[b.min.x,b.max.x])
+    assert.ok(b.min.z>=-i.d/2-.012,i.type+' back '+b.min.z)
+    assert.ok(b.max.z<=i.d/2+.06,i.type+' front '+b.max.z)
+    assert.ok(b.min.y>=y-.06&&b.max.y<=y+i.h+.012,i.type+' height '+[b.min.y,b.max.y])
+  }
+})
+test('Catalog and saved wall placements round-trip',()=>{
   for(const type of Object.keys(sizes)){
     const model=makePiece(new T.Group(),item(type,0,0))
     assert.ok(!new T.Box3().setFromObject(model).isEmpty(),type)
   }
-  const old=initialLayout().filter(i=>!i.wall)
-  const upgraded=validate(old,catalog)
-  assert.equal(upgraded.length,old.length+8)
-  const mirror=upgraded.find(i=>i.type==='mirror')
+  const items=validate({version:7,items:initialLayout()},catalog)
+  assert.equal(items.length,initialLayout().length)
+  const mirror=items.find(i=>i.type==='mirror')
   mirror.y=1.44
-  const data={version:5,items:upgraded.filter(i=>i.type!=='upper')}
+  const data={version:7,items:items.filter(i=>i.type!=='upper')}
   const restored=validate(JSON.parse(JSON.stringify(data)),catalog)
   assert.equal(restored.length,data.items.length)
   assert.equal(restored.find(i=>i.type==='mirror').y,1.44)
-  assert.equal(restored.filter(i=>i.stored).length,2)
   mirror.wall='invalid'
   assert.throws(()=>validate(data,catalog))
 })
