@@ -1,84 +1,88 @@
 import * as T from 'three'
-import {rooms, walls, openings, ceiling, windowSill, windowTop, scale, width, depth} from './apartment.js'
-import {initialLayout} from './layout.js'
-import {backsplash} from './furniture.js'
+import {rooms,roomAt,walls,openings,niche,ceiling,windowSill,windowTop,width,depth} from './apartment.js'
 import {finishBathroom} from './bathroom.js'
-import {ceilingWood,rail,edge,wallFade,flooring} from './materials.js'
+import {fixtures} from './fixtures.js'
+import {door} from './doors.js'
+import {tileField} from './tiles.js'
+import {panelling,rail,lightRail,edge,wallFade,flooring,whiteWall,darkWorktop} from './materials.js'
 import {windowView} from './outside.js'
 import {box,mat,plane,chrome,shadow} from './shapes.js'
-const plaster=new T.MeshStandardMaterial({map:wallFade,color:'#fffefb'})
-const sash='#f9f8f2', sill='#ebe7de', cut=mat('#696962'),outside='#e3ded4'
-const floorEdge=new T.MeshBasicMaterial({map:edge,transparent:true,opacity:.66,depthWrite:false})
+const plaster=new T.MeshStandardMaterial({map:wallFade,color:'#fff8ef'})
+const sash='#f9f8f2', sill='#d9d0bf', cut=mat('#696962'),outside='#e3ded4'
+// Window profiles face X. Their returns read as thin shadow lines.
+const profile=[mat(sash),mat(sash),...Array(4).fill(mat('#a5a49c'))]
+const casing=[plaster,plaster,...Array(4).fill(mat('#b5b0a6'))]
+const floorEdge=new T.MeshBasicMaterial({map:edge,transparent:true,opacity:.5,depthWrite:false})
 const base='#c1baad'
 function wall(g,r,y,h,cap){
   const block=box(g,r.cx,y+h/2,r.cz,r.w,h,r.d,[plaster,plaster,cap?cut:mat(outside),mat(outside),plaster,plaster])
   if(cap)block.castShadow=false
 }
+// A single casement set close to the inner face of the wall.
 function pane(g,r,height,walk){
-  const {cx,cz,d,w,side}=r
-  const bottom=windowSill(r)
-  const top=walk?windowTop:height
-  wall(g,r,0,bottom,false)
-  box(g,cx,.046,cz,w+.023,.092,d+.023,sash)
+  const {cz,d}=r,left=r.side==='left',into=left?1:-1
+  const bottom=windowSill(r),top=walk?windowTop(r):Math.min(windowTop(r),height)
+  const inner=left?r.X:r.x,x=inner-into*.045
+  wall(g,r,0,Math.min(bottom,height),false)
   if(walk)wall(g,r,top,ceiling-top,false)
-  box(g,cx,bottom,cz,w+.115,.05,d+.073,sill)
   const h=top-bottom
-  if(h<.08)return
-  const isLeft=side==='left'
+  if(h<.12)return
   const middle=bottom+h/2
   const glass=windowView(r)
-  const pane=box(g,cx+(isLeft?-.029:.029),middle,cz,.018,h,d,glass)
-  pane.userData.glass=side;pane.castShadow=false
-  for(const z of [-1,1])box(g,cx,middle,cz+z*(d/2-.028),.093,h,.06,sash)
-  for(const y of [bottom+.041,top-.041])box(g,cx,y,cz,.092,.08,d,sash)
-  if(d>.65)box(g,cx,middle,cz,.089,h,.065,sash)
-  if(h>1.2)box(g,cx,top-.38,cz,.08,.048,d,sash)
-  if(walk){
-    box(g,cx+(isLeft?.06:-.06),middle,cz+.03,.045,.155,.018,chrome)
-    if(cz>3.5)return
-    const v=cx+(isLeft?1:-1)*(w/2+.065)
-    box(g,v,.407,cz,.113,.52,d*.89,'#efeee9',.013)
-    for(let i=0;i<d*.86;i+=.046)box(g,v+(isLeft?.055:-.055),.405,cz-d*.43+i,.022,.49,.032,sash,.006)
-  }
-}
-function door(g,r,walk,H){
-  const along=r.axis==='x',entry=r.type==='entry'
-  const h=walk?2.1:H
-  if(walk)wall(g,r,2.1,ceiling-2.1,false)
-  box(g,r.cx,-.006,r.cz,r.w,.02,r.d,'#c9ac85')
-  if(entry){
-    box(g,r.cx,h/2,r.cz,r.w,h,.055,'#b79979')
-    if(walk){
-      box(g,r.cx,.98,r.cz-.064,r.w*.65,.033,.065,'#967c61')
-      box(g,r.x+.16,1.053,r.cz-.063,.146,.028,.072,chrome)
+  const view=box(g,x-into*.012,middle,cz,.016,h-.2,d-.2,glass)
+  view.userData.glass=r.side;view.castShadow=false
+  // Outer frame, then the slightly raised sash with a dark gasket.
+  const ring=(inset,wide,deep,offset,color)=>{
+    const D=d-2*inset,H=h-2*inset,u=x+into*offset
+    for(const s of [-1,1]){
+      box(g,u,middle,cz+s*(D-wide)/2,deep,H,wide,color)
+      box(g,u,middle+s*(H-wide)/2,cz,deep,wide,D-2*wide,color)
     }
   }
-  for(const s of [-1,1]){
-    box(g,r.cx+(along?s*(r.w/2-.012):0),h/2,r.cz+(!along?s*(r.d/2-.012):0),along?.052:r.w+.054,h,along?r.d+.054:.052,sash)
+  // It reaches slightly into the masonry so no daylight shows around it.
+  ring(-.012,.067,.085,0,profile)
+  ring(.04,.07,.07,.022,profile)
+  ring(.105,.006,.02,.012,'#4b4d4c')
+  // Outer window ledge.
+  box(g,left?r.x-.03:r.X+.03,bottom-.012,cz,.16,.02,d+.06,'#b9b8b2')
+  if(r.ledge!==0){
+    const reach=r.ledge??.14
+    box(g,inner+into*(reach/2-.02),bottom-.018,cz,reach+.04,.034,d+.17,sill,.004)
   }
-  if(walk)box(g,r.cx,h-.025,r.cz,r.w+.05,.067,r.d+.05,sash)
+  if(!walk)return
+  // The handle sits on the north stile, except in the bathroom.
+  const z=cz+(r.frosted?1:-1)*(d/2-.075),hx=inner+into*.018
+  box(g,hx,middle,z,.012,.07,.03,sash,.004)
+  box(g,hx+into*.018,middle-.05,z,.014,.12,.018,r.frosted?chrome:sash,.006)
+  for(const y of [bottom+.10,top-.10])box(g,hx,y,cz-(r.frosted?1:-1)*(d/2-.02),.018,.06,.016,'#c9c8c1',.004)
+  // Papered roller shutter box above the frame.
+  if(r.shutter)box(g,inner+into*.006,(top+r.shutter)/2+.01,cz,.012,r.shutter-top-.03,d+.03,casing)
 }
 export function architecture(walk){
   const g=new T.Group()
   const height=s=>walk?ceiling:({back:1.75,inner:.89,front:.43,middle:1.28,left:1.75,right:1.75})[s]
   finishBathroom(g,height)
-  for(const w of walls){
-    wall(g,w,0,height(w.side),!walk)
-    box(g,w.cx,.046,w.cz,w.w+.023,.092,w.d+.023,sash)
-  }
+  for(const w of walls)wall(g,w,0,height(w.side),!walk)
   for(const a of openings){
     if(a.type==='window')pane(g,a,height(a.side),walk)
-    else door(g,a,walk,height(a.side))
-  }
-  if(walk){
-    // The backsplash belongs to the fitted wall, even after moving a base unit.
-    for(const base of initialLayout()){
-      if(['hutch','sink','hob','endCabinet'].includes(base.type))backsplash(g,base)
+    else{
+      if(walk)wall(g,a,2,ceiling-2,false)
+      door(g,a,walk,height(a.side))
     }
+  }
+  skirting(g)
+  fixtures(g,walk,height)
+  if(walk){
+    // Kitchen tiles fill the gap between worktop and cupboards and end beside the hood.
+    const k=rooms.find(r=>r.id==='kitchen')
+    tileField(g,'back',k.z,k.x+.30,k.x+3.07,.84,1.72,whiteWall,k.x+.03,1.455)
+    box(g,k.x+2.195,.862,k.z+.009,2.06,.034,.018,darkWorktop,.003)
     // Subtle shading at the vertical room corners.
-    const soft=new T.MeshBasicMaterial({map:edge,transparent:true,opacity:.30,depthWrite:false,side:T.DoubleSide})
+    const soft=new T.MeshBasicMaterial({map:edge,transparent:true,opacity:.22,depthWrite:false,side:T.DoubleSide})
     for(const r of rooms){
       for(const x of [r.x,r.X])for(const z of [r.z,r.Z]){
+        // The bathroom has tiles, casings and a niche in its corners.
+        if(r.id==='bath')continue
         const sx=x===r.x?1:-1,sz=z===r.z?1:-1
         const reach=Math.min(.24,r.d*.14)
         for(const across of [true,false]){
@@ -87,20 +91,52 @@ export function architecture(walk){
         }
       }
     }
-    box(g,width/2,ceiling+.04,depth/2,width+1,.08,depth+.76,ceilingWood)
+    box(g,width/2,ceiling+.045,depth/2,width+1,.08,depth+.76,'#eceae3')
     for(const r of rooms){
+      const wood=r.id!=='bath'
+      const panel=box(g,r.cx,ceiling+.0025,r.cz,r.w,.005,r.d,wood?panelling(r):plaster)
+      panel.castShadow=false
+      if(!wood)continue
       for(const s of [-1,1]){
-        box(g,r.cx,ceiling-.024,r.cz+s*(r.d/2-.014),r.w,.048,.028,rail,.006)
-        box(g,r.cx+s*(r.w/2-.014),ceiling-.024,r.cz,.028,.048,r.d,rail,.006)
+        box(g,r.cx,ceiling-.019,r.cz+s*(r.d/2-.011),r.w,.038,.022,rail,.006)
+        box(g,r.cx+s*(r.w/2-.011),ceiling-.019,r.cz,.022,.038,r.d,rail,.006)
       }
     }
   }
   return g
 }
+// Brown wooden skirting along every wall except in the tiled bathroom.
+function skirting(g){
+  for(const r of rooms){
+    if(r.id==='bath')continue
+    const h=r.id==='kitchen'?.075:.058,m=r.id==='kitchen'?lightRail:rail
+    for(const w of [...walls,...openings.filter(o=>o.type==='window')]){
+      const x=Math.max(w.x,r.x),X=Math.min(w.X,r.X),z=Math.max(w.z,r.z),Z=Math.min(w.Z,r.Z)
+      if(w.axis==='x'&&X-x>.02){
+        if(Math.abs(w.Z-r.z)<.001)box(g,(x+X)/2,h/2,r.z+.007,X-x,h,.014,m)
+        if(Math.abs(w.z-r.Z)<.001)box(g,(x+X)/2,h/2,r.Z-.007,X-x,h,.014,m)
+      }
+      if(w.axis==='z'&&Z-z>.02){
+        if(Math.abs(w.X-r.x)<.001)box(g,r.x+.007,h/2,(z+Z)/2,.014,h,Z-z,m)
+        if(Math.abs(w.x-r.X)<.001)box(g,r.X-.007,h/2,(z+Z)/2,.014,h,Z-z,m)
+      }
+    }
+  }
+}
 export function floors(){
   const g=new T.Group()
-  for(const r of [...rooms,...walls,...openings]){
+  for(const r of [...rooms,...walls,...openings,niche]){
     box(g,r.cx,-.087,r.cz,r.w+.002,.16,r.d+.002,base)
+    if(['door','entry'].includes(r.type)){
+      // The two floors meet under the brass strip in the middle of the doorway.
+      const x=r.axis==='x'
+      for(const s of [-1,1]){
+        const next=x?roomAt(r.cx,r.cz+s*(r.d/2+.01)):roomAt(r.cx+s*(r.w/2+.01),r.cz)
+        if(!next)continue
+        const w=x?r.w:r.w/2,d=x?r.d/2:r.d
+        plane(g,r.cx+(x?0:s*w/2),.0005,r.cz+(x?s*d/2:0),w,d,flooring({id:next.id,w,d}))
+      }
+    }
     if(!r.id)continue
     const floor=plane(g,r.cx,0,r.cz,r.w,r.d,flooring(r))
     floor.userData.room=r
@@ -113,9 +149,8 @@ export function floors(){
 }
 export function grounding(){
   const g=new T.Group()
-  // Main exterior rectangle and kitchen projection, in drawing units.
-  for(const rect of [[245,124.5,514,273],[94.5,296,213,70]]){
-    const [x,z,w,d]=rect.map(v=>v*scale)
+  // Main exterior rectangle and the kitchen projection.
+  for(const [x,z,w,d] of [[4.88,2.35,10.25,5.17],[1.83,5.62,4.13,1.38]]){
     shadow(g,x+.07,z+.13,w*1.07,d*1.1,.23,-.202)
     shadow(g,x+.24,z+.32,w*1.12,d*1.22,.19,-.205)
   }

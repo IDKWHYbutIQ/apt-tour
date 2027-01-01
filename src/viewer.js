@@ -1,10 +1,14 @@
 import * as T from 'three'
-import {footprint,rooms,roomAt,roomById,walls,openings,passable,spawnPoint,scale} from './apartment.js'
-import {createLighting} from './lighting.js'
+import {footprint,rooms,roomAt,roomById,walls,openings,passable,spawnPoint,doors,inSwing,turnDoor,
+  radiators,posts,ceiling,doorTop,windowSill,windowTop} from './apartment.js'
+import {createLighting,periods} from './lighting.js'
 import {surface} from './surfaces.js'
 import {architecture,grounding,floors} from './building.js'
 import {makePiece,catalog,item} from './furniture.js'
 import {plane} from './shapes.js'
+import {turnLeaf} from './doors.js'
+import {merge} from './merge.js'
+import {snapPoint,straighten,describe} from './measure.js'
 const clamp=T.MathUtils.clamp
 const canvas=document.querySelector('#canvas')
 const ui=id=>document.getElementById(id)
@@ -20,21 +24,66 @@ const eye=new T.PerspectiveCamera(73,1,.035,50)
 const cutaway=architecture(false),full=architecture(true),base=grounding(),ground=floors(),furniture=new T.Group()
 const lighting=createLighting(full,cutaway,eye)
 scene.add(lighting.rig,cutaway,full,base,ground,furniture)
+const leafGroups=[]
+for(const group of [cutaway,full])group.traverse(o=>{if(o.userData.door)leafGroups.push(o)})
+for(const group of [...leafGroups,cutaway,full,ground])merge(group)
 const skyColor=new T.Color()
 let period='morning',bulbs=true
-function updateLighting(){
+// Every combination of lights needs its own shaders. They compile in the
+// background while the previous picture stays on screen.
+const prepared=new Set(),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const lightKey=(m,time,on)=>m==='plan'?'plan':time+on
+let busy=true,request=0,started=false
+async function shadersReady(){
+  for(const waiting=new Set(renderer.info.programs);waiting.size;await pause(12))
+    for(const p of waiting)if(!renderer.info.programs.includes(p)||p.isReady())waiting.delete(p)
+}
+async function updateLighting(){
   Object.assign(renderer,lighting.apply(mode,period,bulbs))
   skyColor.set(period==='evening'?'#19283c':'#edf4f6')
-  lightsChanged();invalidate()
+  lightsChanged()
+  const turn=++request,key=lightKey(mode,period,bulbs)
+  if(!prepared.has(key)){
+    busy=true
+    if(started)viewer.onBusy(true)
+    await pause(0)
+    if(turn!==request)return
+    renderer.compile(scene,ortho)
+    await shadersReady()
+    prepared.add(key)
+    if(turn!==request)return
+  }
+  if(busy&&started)viewer.onBusy(false)
+  busy=false;invalidate()
+}
+async function prepareOthers(){
+  const states=[['plan',period,false],['model',period,!bulbs]]
+  for(const time of periods)for(const on of [bulbs,!bulbs])states.push(['model',time,on])
+  for(const state of states){
+    const key=lightKey(...state)
+    if(prepared.has(key))continue
+    do await pause(120); while(busy||drag||swinging||pressed.size||teleport||document.hidden)
+    if(prepared.has(key))continue
+    lighting.apply(...state)
+    renderer.toneMapping=state[0]==='plan'?T.NoToneMapping:T.ACESFilmicToneMapping
+    renderer.compile(scene,ortho)
+    Object.assign(renderer,lighting.apply(mode,period,bulbs))
+    await shadersReady()
+    prepared.add(key)
+  }
 }
 const selector=plane(scene,0,.009,0,1,1,new T.MeshBasicMaterial({transparent:true,opacity:.105,toneMapped:false,color:'#2cb697',depthWrite:false}))
 selector.visible=false
+// Floor area that the doors of the selected piece need to open.
+const zone=plane(scene,0,.011,0,1,1,new T.MeshBasicMaterial({transparent:true,opacity:.24,toneMapped:false,depthWrite:false}))
+zone.visible=false
 const arrow=document.querySelector('#needle')
 const ray=new T.Raycaster(),flat=new T.Plane(new T.Vector3(0,1,0),0)
 let W,H,dirty=false,mode='model',selected='',items=[],editing=false
 let yaw=.52,angle=.91,zoom=1,panX=0,panY=0,px,pressed=new Set(),drag=null
 let heading=0,pitch=-.12,teleport=null,mark=null
 let labelNodes=[],frame=null
+let swinging=0,measuring=false,points=[],hover=null
 const walking=()=>mode==='walk'
 const activeItems=()=>furniture.visible?items:[]
 function invalidate(){
@@ -53,7 +102,7 @@ function grid(step){
   const points=[]
   if(step)for(const r of rooms){
     for(let n=Math.ceil(r.x/step);n*step<=r.X;n++)points.push(n*step,.012,r.z,n*step,.012,r.Z)
-    for(let n=Math.ceil(r.z/step);n*step<=r.Z;n++)points.push(r.x,.012,n*step,r.X,.012,n*step,r.Z)
+    for(let n=Math.ceil(r.z/step);n*step<=r.Z;n++)points.push(r.x,.012,n*step,r.X,.012,n*step)
   }
   guides.geometry=new T.BufferGeometry()
   guides.geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
@@ -76,6 +125,7 @@ function render(){
   }
   base.visible=mode==='model'
   selector.visible=!walk&&!!selected
+  zone.visible=!!zone.userData.on&&!walk&&furniture.visible
   scene.background=walk?skyColor:null
   if(walk){
     eye.rotation.set(pitch,heading,0,'YXZ')
@@ -116,6 +166,7 @@ function render(){
   }
   arrow.setAttribute('transform','rotate('+((walk?heading:yaw)*180/Math.PI)+' 32 32)')
   renderer.render(scene,walk?eye:ortho)
+  drawRuler()
   dirty=false
 }
 function reset(){
@@ -136,15 +187,15 @@ function rotate(a){
 }
 function jump(id){
   const r=roomById(id||'hall')
-  // Keep the walk viewpoints anchored to the floor plan.
-  const preferred={
-    hall:[326,237],one:[110,51],two:[308,118],kitchen:[158,309],bath:[378,237]
-  }[r.id].map(v=>v*scale)
-  const spawn=preferred&&passable(...preferred,activeItems(),.21)?{x:preferred[0],z:preferred[1]}:spawnPoint(r,activeItems())
+  // Start where the walkthrough video was filmed, just inside each door.
+  const [x,z,turn,tilt]={
+    hall:[r.X-.563,r.z+.825,1.36,-.16],one:[r.X-.792,r.Z-.76,1.30,-.24],two:[r.x+1.138,r.Z-.83,-1.22,-.20],
+    kitchen:[r.X-.47,r.z+1.645,1.37,-.17],bath:[r.x+.362,r.z+.705,-1.45,-.34]
+  }[r.id]
+  const spawn=passable(x,z,activeItems(),.19)?{x,z}:spawnPoint(r,activeItems())
   if(!spawn){viewer.message('No free space in this room');return false}
   eye.position.set(spawn.x,1.58,spawn.z)
-  heading=({hall:1.10,one:2.55,two:-1.35,bath:-.824,kitchen:.54})[r.id]
-  pitch=r.id==='one'?-.405:r.id==='bath'?-.29:r.id==='kitchen'?-.10:-.18;teleport=null
+  heading=turn;pitch=tilt;teleport=null
   invalidate();return true
 }
 function update(dt){
@@ -169,10 +220,101 @@ function update(dt){
   if(!movedX&&Math.abs(z)<.08||!movedZ&&Math.abs(x)<.08||!movedX&&!movedZ)teleport=null
   invalidate()
 }
-const coords=e=>{
+function aim(caster,e){
   const rect=canvas.getBoundingClientRect()
-  ray.setFromCamera(new T.Vector2(2*(e.clientX-rect.left)/W-1,1-2*(e.clientY-rect.top)/H),walking()?eye:ortho)
+  caster.setFromCamera(new T.Vector2(2*(e.clientX-rect.left)/W-1,1-2*(e.clientY-rect.top)/H),walking()?eye:ortho)
+}
+const coords=e=>{
+  aim(ray,e)
   return ray.ray.intersectPlane(flat,new T.Vector3())
+}
+// Nearest solid surface under the pointer. The full walls live on layer 1.
+const probe=new T.Raycaster()
+probe.layers.enable(1)
+function surfaceAt(e){
+  aim(probe,e)
+  return probe.intersectObjects([walking()?full:cutaway,ground,...furniture.visible?[furniture]:[]],true).find(({object})=>{
+    if(!object.isMesh||object.material.transparent&&!object.material.depthWrite)return false
+    for(let o=object;o;o=o.parent)if(!o.visible)return false
+    return true
+  })
+}
+function doorAt(e){
+  const hit=surfaceAt(e)
+  if(!hit||walking()&&hit.distance>4.5)return null
+  for(let o=hit.object;o;o=o.parent)if(o.userData.door)return o.userData.door
+  return null
+}
+const filmed=new Map(doors.map(o=>[o,o.open]))
+function toggleDoor(o){
+  if(swinging)return
+  const from=o.open,to=from>5?0:filmed.get(o),start=performance.now()
+  if(walking()&&inSwing(o,to,eye.position.x,eye.position.z))return viewer.message('Step back so the door can swing')
+  const leaves=leafGroups.filter(g=>g.userData.door===o)
+  const step=now=>{
+    const f=Math.min(1,Math.max(0,now-start)/420),open=from+(to-from)*f*f*(3-2*f)
+    for(const g of leaves)turnLeaf(g,{...o,open})
+    swinging=f<1?requestAnimationFrame(step):0
+    if(swinging){lightsChanged();invalidate();return}
+    turnDoor(o,to);updateLighting()
+  }
+  swinging=requestAnimationFrame(step)
+}
+// The closest door within reach. One in view wins over one behind.
+function nearestDoor(){
+  const {x,z}=eye.position,far=o=>Math.hypot(o.cx-x,o.cz-z)
+  const behind=o=>-(o.cx-x)*Math.sin(heading)-(o.cz-z)*Math.cos(heading)<.3*far(o)
+  return doors.filter(o=>far(o)<1.7).sort((a,b)=>behind(a)-behind(b)||far(a)-far(b))[0]
+}
+// Edges a measured point can stick to, as boxes from the floor to the ceiling.
+function edges(flatPlan){
+  const box=(r,y,Y)=>({x:r.x,X:r.X,z:r.z,Z:r.Z,y:flatPlan?0:y,Y:flatPlan?0:Y})
+  return [
+    ...rooms.map(r=>box(r,0,ceiling)),
+    ...openings.map(o=>o.type==='window'?box(o,windowSill(o),windowTop(o)):box(o,0,doorTop)),
+    ...[...radiators,...posts].map(r=>box(r,r.y,r.y+r.h)),
+    ...activeItems().map(i=>box(footprint(i),i.y??0,(i.y??0)+i.h))
+  ]
+}
+function measurePoint(e){
+  let p,reach
+  if(mode==='plan'){p=coords(e);reach=9/px}
+  else{
+    const hit=surfaceAt(e)
+    if(!hit)return null
+    p=hit.point;reach=walking()?hit.distance*.013:9/px
+    // Wall tops in the cutaway are only where the view is cut.
+    if(!walking()&&hit.face.normal.y>.5&&cutaway.children.includes(hit.object))p.y=0
+  }
+  const snapped=snapPoint(p,edges(mode==='plan'),reach)
+  return points.length===1?straighten(points[0],snapped,reach):snapped.point
+}
+const ruler=ui('ruler'),rulerLabel=ui('rulerLabel')
+function drawRuler(){
+  const a=points[0],b=points[1]??hover??a
+  ruler.toggleAttribute('hidden',!measuring||!a)
+  rulerLabel.hidden=!measuring||!a||a===b
+  if(!measuring||!a)return
+  const camera=walking()?eye:ortho
+  const [u,v]=[a,b].map(p=>new T.Vector3(p.x,p.y,p.z).applyMatrix4(camera.matrixWorldInverse))
+  // Cut the line where it passes behind the viewer.
+  const near=-.06,behind=p=>walking()&&p.z>near
+  const hidden=[behind(u),behind(v)]
+  if(hidden[0]&&hidden[1]){ruler.toggleAttribute('hidden',true);rulerLabel.hidden=true;return}
+  const clip=(p,q)=>p.lerp(q,(near-p.z)/(q.z-p.z))
+  if(hidden[0])clip(u,v)
+  if(hidden[1])clip(v,u)
+  const [A,B]=[u,v].map(p=>p.applyMatrix4(camera.projectionMatrix)).map(p=>[(p.x+1)*W/2,(1-p.y)*H/2])
+  for(const line of ruler.querySelectorAll('line'))
+    for(const [k,value] of [['x1',A[0]],['y1',A[1]],['x2',B[0]],['y2',B[1]]])line.setAttribute(k,value)
+  ruler.querySelectorAll('circle').forEach((dot,i)=>{
+    dot.setAttribute('cx',[A,B][i][0]);dot.setAttribute('cy',[A,B][i][1])
+    dot.toggleAttribute('hidden',hidden[i])
+  })
+  const {total,detail}=describe(a,b)
+  rulerLabel.innerHTML=total+(detail?'<small>'+detail+'</small>':'')
+  rulerLabel.style.left=clamp((A[0]+B[0])/2,70,W-70)+'px'
+  rulerLabel.style.top=clamp((A[1]+B[1])/2,30,H-30)+'px'
 }
 const pointers=new Map()
 let pinch=0
@@ -186,7 +328,7 @@ canvas.onpointerdown=e=>{
   cancelAnimationFrame(frame)
   const p=coords(e)
   drag={x:e.clientX,y:e.clientY,moved:0,pan:e.button===2||e.shiftKey||mode==='plan'}
-  if(!walking()&&ui('tip').hidden&&furniture.visible&&p&&e.button===0&&!e.shiftKey){
+  if(!walking()&&!measuring&&ui('tip').hidden&&furniture.visible&&p&&e.button===0&&!e.shiftKey){
     let target=ray.intersectObjects(furniture.children,true).find(hit=>{
       if(hit.object.material.transparent)return false
       for(let o=hit.object;o;o=o.parent)if(!o.visible)return false
@@ -200,7 +342,13 @@ canvas.onpointerdown=e=>{
   }
 }
 canvas.onpointermove=e=>{
-  if(!pointers.has(e.pointerId))return
+  if(!pointers.has(e.pointerId)){
+    if(e.pointerType!=='mouse'||busy)return
+    if(measuring){
+      if(points.length===1){hover=measurePoint(e);invalidate()}
+    }else canvas.classList.toggle('door',walking()&&!!doorAt(e))
+    return
+  }
   pointers.set(e.pointerId,[e.clientX,e.clientY])
   if(pointers.size===2&&!walking()){
     const [a,b]=Array.from(pointers.values())
@@ -226,7 +374,15 @@ canvas.onpointerup=e=>{
   if(drag?.item){lightsChanged();viewer.onDrop(drag.item)}
   else if(drag&&drag.moved<6){
     const p=coords(e)
-    if(walking()){
+    const door=!measuring&&!editing&&e.button===0&&doorAt(e)
+    if(measuring){
+      const point=e.button===0&&measurePoint(e)
+      if(point){
+        points=points.length===1?[points[0],point]:[point]
+        hover=null;invalidate()
+      }
+    }else if(door)toggleDoor(door)
+    else if(walking()){
       if(p&&passable(p.x,p.z,activeItems())){teleport=p;invalidate()}
     }else if(!editing)viewer.onRoom(p&&roomAt(p.x,p.z)?.id||'')
     else if(p){
@@ -261,6 +417,10 @@ window.addEventListener('keydown',e=>{
   if(walking()&&['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','w','a','s','d'].includes(keyName(e))){
     e.preventDefault();pressed.add(keyName(e));invalidate()
   }
+  if(walking()&&keyName(e)==='e'&&!e.repeat){
+    const o=nearestDoor()
+    if(o)toggleDoor(o)
+  }
 })
 window.addEventListener('keyup',e=>pressed.delete(keyName(e)))
 window.addEventListener('blur',()=>pressed.clear())
@@ -282,7 +442,8 @@ function thumbnail(type){
   const model=makePiece(stage,piece)
   const rim=new T.DirectionalLight('#fff8e9',2.2)
   rim.position.set(-2,4,1)
-  stage.add(new T.HemisphereLight('#f9fcff','#e1e2e1',1.8),rim)
+  // The unlit second light matches the floor plan, which shares its shaders.
+  stage.add(new T.HemisphereLight('#f9fcff','#e1e2e1',1.8),rim,new T.DirectionalLight('#ffffff',0))
   const extent=Math.max(piece.w*.87+piece.d*.5,piece.h*.97+piece.d*.48+piece.w*.26)*.565
   const camera=new T.OrthographicCamera(-extent,extent,extent,-extent,.01,30)
   camera.position.set(4,4+piece.h/2,7)
@@ -300,11 +461,11 @@ function thumbnail(type){
   renderer.setViewport(old)
   dispose(model)
   thumbnails.set(type,thumb.toDataURL())
-  lightsChanged();invalidate()
+  invalidate()
   return thumbnails.get(type)
 }
 const models=new Map()
-// The washer and dishwasher gain a worktop in their original window bays.
+// The dishwasher gains a worktop in its original bay under the window.
 const modelKey=it=>[it.w,it.h,it.d,it.gap,it.seat,!!it.onSurface,...(catalog[it.type].fitted?[it.x,it.z,it.rotation]:[])].join()
 function position(it,obj,selected){
   obj.position.set(it.x,it.y??0,it.z)
@@ -329,6 +490,20 @@ export const viewer={
     cancelAnimationFrame(frame)
     if(next==='walk'&&!jump(id))return false
     pressed.clear();mode=next;updateLighting();reset();return true
+  },
+  measure(on){
+    measuring=on;points=[];hover=null
+    canvas.classList.toggle('measuring',on);canvas.classList.remove('door')
+    invalidate()
+  },
+  zone(r,blocked){
+    zone.userData.on=!!r
+    if(r){
+      zone.position.set((r.x+r.X)/2,.011,(r.z+r.Z)/2)
+      zone.scale.set(r.X-r.x,r.Z-r.z,1)
+      zone.material.color.set(blocked?'#d4641b':'#2cb697')
+    }
+    invalidate()
   },
   select(id){
     if(walking())return jump(id)
@@ -362,6 +537,7 @@ export const viewer={
       if(!obj){
         obj=makePiece(furniture,it,()=>{lightsChanged();invalidate()},()=>viewer.message('Could not load product model'))
         obj.userData.key=modelKey(it)
+        if(catalog[it.type].build)merge(obj)
         models.set(it,obj);lightsChanged()
       }
       if(obj.position.x!==it.x||obj.position.z!==it.z||obj.position.y!==(it.y??0)||obj.rotation.y!==it.rotation*Math.PI/180)lightsChanged()
@@ -383,6 +559,11 @@ export const viewer={
 reset()
 let last=0
 function animate(now){
+  if(busy){dirty=false;last=now;return}
+  if(!started){
+    started=true
+    setTimeout(()=>{viewer.onStart();prepareOthers()})
+  }
   if(walking())update(Math.min((now-last)*.001,.04))
   render()
   last=now

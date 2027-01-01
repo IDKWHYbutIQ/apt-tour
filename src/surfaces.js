@@ -2,7 +2,7 @@ import {footprint,ceiling,roomAt} from './apartment.js'
 import {constrain,warning} from './placement.js'
 
 export const equipment=i=>i.type==='monitor'||i.type==='a3'
-export const surface=i=>['desk','jummico','table','cabinet','hutch','endCabinet','fridge'].includes(i.type)
+export const surface=i=>['desk','jummico','table','cabinet','hutch','endCabinet','corner','washer','fridge','redTable'].includes(i.type)
 export const parentOf=(i,items)=>i.onSurface?items.find(a=>a.surfaceId===i.onSurface):undefined
 export const childrenOf=(i,items)=>i.surfaceId?items.filter(a=>a.onSurface===i.surfaceId):[]
 

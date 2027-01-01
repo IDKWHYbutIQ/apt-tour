@@ -23,6 +23,8 @@
 <main id="stage">
   <canvas id="canvas" aria-label="Interactive apartment model"></canvas>
   <div id="labels"></div>
+  <svg id="ruler" hidden aria-hidden="true"><line class="halo"/><line/><circle r="4.5"/><circle r="4.5"/></svg>
+  <div id="rulerLabel" role="status" hidden></div>
   <section id="rooms" class="surface">
     <button id="collapse" aria-expanded="true"><span>Rooms</span><i data-lucide="chevron-up"></i></button>
     <div id="contents">
@@ -54,17 +56,21 @@
     <button id="cw" class="icon" title="Rotate right"><i data-lucide="rotate-cw"></i></button>
     <b></b>
     <button id="fit" class="icon" title="Reset view"><i data-lucide="scan"></i></button>
+    <button class="icon" data-measure title="Measure a distance (M)" aria-pressed="false"><i data-lucide="ruler"></i></button>
   </div>
   <div id="walkTools" class="surface" hidden>
-    <strong id="here"></strong><b></b><span>W A S D &nbsp; to move</span><span>Drag to look</span>
+    <strong id="here"></strong><b></b><span>W A S D &nbsp; to move</span><span>Drag to look</span><span>Click a door to swing it</span>
+    <button class="icon" data-measure title="Measure a distance (M)" aria-pressed="false"><i data-lucide="ruler"></i></button>
     <button id="leave"><i data-lucide="log-out"></i>Exit walk</button>
   </div>
   <div id="pad" hidden><button data-key="w">↑</button><button data-key="a">←</button><button data-key="s">↓</button><button data-key="d">→</button></div>
   <button id="compass" class="surface" title="Needle points north · Click to align to blueprint" aria-label="Align to blueprint">
     <svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="26" fill="none" stroke="#a8afaa" stroke-dasharray="1 9.21" stroke-width="4"/><g id="needle"><text x="32" y="16" text-anchor="middle" fill="#166454" font-size="10" font-weight="800">N</text><path fill="#166454" d="M32 18L40 36L32 32L24 36Z"/><path fill="#bdc3bf" d="M32 54L24 36L32 32L40 36Z"/></g></svg>
   </button>
-  <button id="estimates"><i data-lucide="info"></i>Estimated measurements</button>
+  <button id="estimates"><i data-lucide="info"></i>Measurements</button>
   <div id="hint" role="status" hidden></div>
+  <div id="loading" role="status">Setting up the apartment…</div>
+  <script>addEventListener('error',()=>{const el=document.getElementById('loading');if(el)el.textContent='The 3D view could not start. Try another browser or turn on hardware acceleration.'})</script>
 </main>
 <dialog id="dialog"><div id="dialogBody"></div></dialog>
 <script type="module" src="/src/main.js"></script>

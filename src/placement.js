@@ -1,5 +1,5 @@
-import {footprint,roomAt,openings,ceiling,windowSill,windowTop} from './apartment.js'
-import {chairSize} from './layout.js'
+import {footprint,roomAt,openings,ceiling,windowSill,windowTop,doorTop,leaves,radiators,posts} from './apartment.js'
+import {chairSize,opening} from './layout.js'
 
 export const placed=pieces=>pieces.filter(i=>!i.stored)
 const overlaps=(a,b)=>a.x<b.X-.003&&a.X>b.x+.003&&a.z<b.Z-.003&&a.Z>b.z+.003
@@ -50,19 +50,19 @@ export function adjustChair(i,seat,head,extended){
   return {...next,x,z}
 }
 
-const keepClear=openings.map(o=>{
-  if(o.type==='window'){
-    if(o.cz>3.5)return null
-    return {...o,x:o.x-.13,X:o.X+.13,h:.70}
-  }
-  o={...o,h:2.1}
-  return o.axis==='x'?{...o,z:o.z-.45,Z:o.Z+.45}:{...o,x:o.x-.45,X:o.X+.45}
-}).filter(Boolean)
+const keepClear=[
+  ...openings.filter(o=>o.type!=='window').map(o=>{
+    o={...o,h:1.7} // Shelves and coat racks can hang above the passage.
+    return o.axis==='x'?{...o,z:o.z-.45,Z:o.Z+.45}:{...o,x:o.x-.45,X:o.X+.45}
+  }),
+  ...leaves,...radiators,...posts
+]
+const conflict={radiator:'Check the radiator clearance.',post:'This overlaps a boxed pipe.',leaf:'An open door reaches this spot.'}
 
 function coversOpening(i,b){
   return openings.some(o=>{
     const sill=o.type==='window'?windowSill(o):0
-    return i.y<(o.type==='window'?windowTop:2.1)&&i.y+i.h>sill&&
+    return i.y<(o.type==='window'?windowTop(o):doorTop)&&i.y+i.h>sill&&
       overlaps(b,{x:o.x-.03,X:o.X+.03,z:o.z-.03,Z:o.Z+.03})
   })
 }
@@ -72,12 +72,41 @@ export function warning(piece,others){
   if(others.some(i=>i!==piece&&!i.stored&&sameHeight(piece,i)&&overlaps(b,footprint(i))))return 'This overlaps another piece.'
   if(piece.wall&&coversOpening(piece,b))return 'This covers a door or window.'
   const obstacle=keepClear.find(a=>sameHeight(piece,a)&&overlaps(a,b))
-  if(obstacle)return obstacle.type==='window'?'Check the radiator clearance.':'This may block a doorway.'
+  if(obstacle)return conflict[obstacle.type]??'This may block a doorway.'
   return ''
 }
 
+// The floor in front of a piece that its doors sweep, slightly narrower than
+// the piece so neighbours in a row do not count.
+export function frontZone(i){
+  const need=opening(i)
+  if(!need||i.wall)return null
+  const a=i.rotation*Math.PI/180,out=(i.d+need.depth)/2
+  return {...footprint({x:i.x+Math.sin(a)*out,z:i.z+Math.cos(a)*out,w:i.w-.03,d:need.depth,rotation:i.rotation}),
+    y:i.y??0,h:i.h,...need}
+}
+// Chairs are quickly moved aside and room doors can be closed.
+const movable=i=>['chair','obn61'].includes(i.type)||i.onSurface!==undefined
+export function openingWarning(piece,others){
+  const zone=frontZone(piece),body=footprint(piece),r=roomAt(piece.x,piece.z)
+  const rest=others.filter(i=>i!==piece&&!i.stored)
+  if(zone&&r){
+    const outside=zone.x<r.x-.003||zone.X>r.X+.003||zone.z<r.z-.003||zone.Z>r.Z+.003
+    const fixed=[...radiators,...posts].some(a=>sameHeight(zone,a)&&overlaps(a,zone))
+    if(outside||fixed||rest.some(i=>!movable(i)&&sameHeight(zone,i)&&overlaps(footprint(i),zone)))
+      return `The ${zone.name} need${/doors|drawers/.test(zone.name)?'':'s'} ${Math.round(zone.depth*100)} cm in front to open fully.`
+  }
+  if(movable(piece))return ''
+  const blocked=rest.map(frontZone).find(z=>z&&sameHeight(z,piece)&&overlaps(body,z))
+  return blocked?`This keeps the ${blocked.name} from opening fully.`:''
+}
+
 // Search near the preferred location first, then try the other orientation.
+// Spots that leave room for doors to open win over ones that do not.
 export function freePosition(piece,room,items,preferred={},step=0){
+  return search(piece,room,items,preferred,step,true)??search(piece,room,items,preferred,step,false)
+}
+function search(piece,room,items,preferred,step,roomy){
   const x=preferred.x??room.cx,z=preferred.z??room.cz
   if(piece.wall){
     const others=items.filter(i=>i!==piece)
@@ -90,19 +119,20 @@ export function freePosition(piece,room,items,preferred={},step=0){
           const v=start[axis]+sign*n*delta
           const p=mounted(piece,room,v,v,step,wall)
           const candidate={...piece,...p}
-          if(!warning(candidate,others))return p
+          if(!warning(candidate,others)&&!(roomy&&openingWarning(candidate,others)))return p
         }
       }
     }
     return null
   }
+  const fits=pos=>!roomy||!openingWarning({...piece,...pos},items.filter(i=>i!==piece))
   const blocked=[...keepClear.filter(a=>sameHeight(piece,a)),...items.filter(i=>i!==piece&&!i.stored&&sameHeight(piece,i)).map(footprint)]
   const free=b=>!blocked.some(a=>overlaps(a,b))
   for(const rotation of [piece.rotation,(piece.rotation+90)%360]){
     const variant={...piece,rotation}
     const start=constrain(variant,room,x,z,step)
     if(!start)continue
-    if(free(footprint({...variant,...start})))return {...start,rotation}
+    if(free(footprint({...variant,...start}))&&fits({...start,rotation}))return {...start,rotation}
     const half=footprint({...variant,x:0,z:0})
     const coordinates=(lo,hi,axis,offset,center)=>{
       const set=new Set([lo,hi,center])
@@ -118,7 +148,7 @@ export function freePosition(piece,room,items,preferred={},step=0){
     let best=null,score=Infinity
     for(const a of xs)for(const b of zs){
       const dist=(x-a)**2+(z-b)**2
-      if(dist<score&&free({x:a-half.X,z:b-half.Z,X:a+half.X,Z:b+half.Z})){
+      if(dist<score&&free({x:a-half.X,z:b-half.Z,X:a+half.X,Z:b+half.Z})&&fits({x:a,z:b,rotation})){
         best={x:a,z:b,rotation};score=dist
       }
     }

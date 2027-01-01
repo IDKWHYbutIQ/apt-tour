@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {roomById,footprint,passable,openings} from '../src/apartment.js'
+import {roomById,footprint,passable,openings,ceiling} from '../src/apartment.js'
 import {item,initialLayout} from '../src/layout.js'
 import {warning,constrain,freePosition,mounted,nearestWall} from '../src/placement.js'
 
@@ -12,8 +12,9 @@ test('Grid rounds centers, supports free movement and keeps rotated edges inside
   assert.equal(footprint({...bed,...p}).X,r.X)
   assert.equal(footprint({...bed,...p}).Z,r.Z)
   const added=freePosition(bed,r,[],{},.1)
-  assert.equal(added.x,7.4)
-  assert.equal(added.z,1.6)
+  assert.equal(warning({...bed,...added},[]),'')
+  assert.ok(Math.hypot(added.x-r.cx,added.z-r.cz)<.12)
+  for(const v of [added.x,added.z])assert.ok(Math.abs(v*10-Math.round(v*10))<1e-9)
 })
 test('Mounted fixtures change walls, face the room, clamp to ceiling and avoid windows',()=>{
   const r=roomById('one'),i=item('mirror',r.cx,r.cz)
@@ -21,7 +22,7 @@ test('Mounted fixtures change walls, face the room, clamp to ceiling and avoid w
   assert.equal(p.rotation,270)
   assert.equal(p.z,1.25)
   assert.equal(footprint({...i,...p}).X,r.X)
-  assert.equal(mounted({...i,y:3},r,2,2).y,2.6-i.h)
+  assert.equal(mounted({...i,y:3},r,2,2).y,ceiling-i.h)
   const window=openings.find(o=>o.type==='window')
   const over={...i,...mounted(i,r,0,window.cz,0,'left')}
   assert.match(warning(over,[]),/window/)
@@ -30,15 +31,15 @@ test('Mounted fixtures change walls, face the room, clamp to ceiling and avoid w
 })
 test('Wall cupboards and fittings are independent of their bases',()=>{
   const items=initialLayout(),uppers=items.filter(i=>['upper','hood'].includes(i.type))
-  assert.equal(uppers.length,5)
+  assert.equal(uppers.length,4)
   for(const i of uppers){
-    const base=items.find(a=>!a.wall&&a.x===i.x)
-    assert.equal(i.w,base.w)
     assert.equal(warning(i,items),'')
-    assert.match(warning({...i,y:.65},[base]),/overlaps/)
+    assert.match(warning({...i,y:.65},items.filter(a=>!a.wall)),/overlaps/)
   }
+  // The extractor hangs over the hob.
+  assert.ok(Math.abs(uppers.find(i=>i.type==='hood').x-items.find(i=>i.type==='hob').x)<.2)
   const mirror=items.find(i=>i.type==='mirror')
-  assert.equal(mirror.x,items.find(i=>i.type==='basin').x)
+  assert.ok(Math.abs(mirror.x-items.find(i=>i.type==='basin').x)<.04)
   assert.ok(items.find(i=>i.type==='heater').x>mirror.x+mirror.w/2)
   const i=item('upper',2,.19)
   assert.equal(passable(2,.31,[i]),false)
